@@ -202,7 +202,10 @@ class TestTailerDeliversPing:
         conn.close()
 
         ch = BackendChannel(
-            BackendConfig(enabled=True, token="t", port=0, jobs_db_path=str(db)),
+            BackendConfig(
+                enabled=True, token="t", port=0, jobs_db_path=str(db),
+                tail_max_age_seconds=0,  # fixture ts is historical
+            ),
             MessageBus(),
             watermark_path=tmp_path / "wm.json",
             poll_interval=0.05,

@@ -136,7 +136,7 @@ def _process_alive(pid: int) -> bool:
             return False
 
 
-def stop_gateway(timeout: float = 5.0) -> bool:
+def stop_gateway(timeout: float = 30.0) -> bool:
     """
     Stop the gateway process (SIGTERM) and wait for it to actually exit.
 
@@ -145,8 +145,17 @@ def stop_gateway(timeout: float = 5.0) -> bool:
     port is released) before a replacement gateway starts — the two never race
     on the same session file or socket.
 
+    Channel teardown can block on network hangs (satellites WS close, dashboard
+    sockets). A 5 s wait was not enough: on 2026-11-23 the replacement gateway
+    started while the old one still held 18791, its backend channel failed to
+    bind and stayed dead for days (no backend wakes, no dashboard job
+    notifications). Sessions are flushed immediately on SIGTERM, well before the
+    slow part, so if the process is still alive after ``timeout`` we escalate to
+    SIGKILL and keep waiting — the port MUST be free before the caller starts a
+    replacement.
+
     Returns:
-        True if the stop signal was delivered, False otherwise
+        True only if the process is gone (port released), False otherwise
     """
     pid = read_pid()
     if pid is None:
@@ -161,6 +170,19 @@ def stop_gateway(timeout: float = 5.0) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline and _process_alive(pid):
         time.sleep(0.05)
+
+    if _process_alive(pid):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+        kill_deadline = time.monotonic() + 5.0
+        while time.monotonic() < kill_deadline and _process_alive(pid):
+            time.sleep(0.05)
+
+    if _process_alive(pid):
+        # Leave the pid file in place: the caller must NOT start a replacement.
+        return False
 
     clear_pid()
     return True

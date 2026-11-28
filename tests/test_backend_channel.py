@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 
 import aiohttp
@@ -21,6 +22,9 @@ def _make_channel(tmp_path, jobs_db=None, **overrides) -> BackendChannel:
         "enabled": True,
         "token": "test-token",
         "port": 0,
+        # Fixed-timestamp fixtures below are older than the production
+        # staleness window; the guard has its own test.
+        "tail_max_age_seconds": 0,
     }
     if jobs_db is not None:
         kwargs["jobs_db_path"] = str(jobs_db)
@@ -74,14 +78,14 @@ def _make_jobs_db(path: Path) -> None:
 
 
 def _insert_event(path: Path, job_id: int, event_type: str, message: str = "hello",
-                  payload: dict | None = None) -> int:
+                  payload: dict | None = None,
+                  ts: str = "2026-10-04T20:00:00Z") -> int:
     conn = sqlite3.connect(str(path))
     try:
         cur = conn.execute(
             "INSERT INTO job_events (job_id, ts, event_type, level, message, payload)"
             " VALUES (?, ?, ?, ?, ?, ?)",
-            (job_id, "2026-10-04T20:00:00Z", event_type, "info", message,
-             json.dumps(payload or {})),
+            (job_id, ts, event_type, "info", message, json.dumps(payload or {})),
         )
         conn.commit()
         return int(cur.lastrowid)
@@ -257,6 +261,43 @@ def test_tailer_publishes_and_advances_watermark(tmp_path):
         {"job_id": "7", "event_type": "heartbeat-tick", "message": "n",
          "payload": {}, "ts": "t"}
     ) is None
+
+
+def test_tailer_skips_stale_events_but_advances_watermark(tmp_path):
+    """A recovery must not replay days of old wakes/pings (2026-11-23 outage)."""
+    jobs_db = tmp_path / "jobs.db"
+    _make_jobs_db(jobs_db)
+    ch = _make_channel(
+        tmp_path, jobs_db=jobs_db, tail_event_types=["completed"],
+        tail_max_age_seconds=1800,
+    )
+    ch._init_watermark()
+
+    stale_id = _insert_event(
+        jobs_db, 9, "completed", "old", ts="2020-01-01T00:00:00Z"
+    )
+    fresh = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    fresh_id = _insert_event(jobs_db, 10, "completed", "new", ts=fresh)
+
+    events = ch._poll_new_events()
+    assert [e["id"] for e in events] == [fresh_id]
+    assert ch._watermark == fresh_id
+    assert ch._watermark > stale_id
+
+    # The skipped event is never replayed on the next poll.
+    assert ch._poll_new_events() == []
+
+
+def test_tail_event_age_guard_can_be_disabled(tmp_path):
+    jobs_db = tmp_path / "jobs.db"
+    _make_jobs_db(jobs_db)
+    ch = _make_channel(
+        tmp_path, jobs_db=jobs_db, tail_event_types=["completed"],
+        tail_max_age_seconds=0,
+    )
+    ch._init_watermark()
+    _insert_event(jobs_db, 11, "completed", "old but allowed", ts="2020-01-01T00:00:00Z")
+    assert len(ch._poll_new_events()) == 1
 
 
 def test_tailer_no_refire_after_restart(tmp_path):

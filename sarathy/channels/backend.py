@@ -259,15 +259,31 @@ class BackendChannel(BaseChannel):
 
         app = self._build_app()
         self._runner = web.AppRunner(app, access_log=None)
-        await self._runner.setup()
-        self._site = web.TCPSite(self._runner, host, self.config.port)
-        await self._site.start()
+        try:
+            await self._runner.setup()
+            self._site = web.TCPSite(self._runner, host, self.config.port)
+            await self._site.start()
+        except Exception:
+            # A failed bind must leave no half-built runner behind: the channel
+            # manager retries the start, and a stale runner would leak sockets.
+            await self._cleanup_http()
+            raise
         self._running = True
         logger.info("Backend channel listening on http://{}:{}", host, self.bound_port)
 
         self._tailer_task = asyncio.create_task(self._tail_loop())
         while self._running:
             await asyncio.sleep(1)
+
+    async def _cleanup_http(self) -> None:
+        """Tear down the HTTP runner/site (idempotent, never raises)."""
+        if self._runner:
+            try:
+                await self._runner.cleanup()
+            except Exception:
+                pass
+            self._runner = None
+            self._site = None
 
     async def stop(self) -> None:
         self._running = False
@@ -278,13 +294,7 @@ class BackendChannel(BaseChannel):
             except asyncio.CancelledError:
                 pass
             self._tailer_task = None
-        if self._runner:
-            try:
-                await self._runner.cleanup()
-            except Exception:
-                pass
-            self._runner = None
-            self._site = None
+        await self._cleanup_http()
 
     # ------------------------------------------------------------------ http
 
@@ -351,6 +361,34 @@ class BackendChannel(BaseChannel):
             logger.warning("Backend tailer could not read jobs.db max id: {}", e)
             return 0
 
+    def _max_event_age(self) -> float:
+        """Events older than this (seconds) are skipped, not replayed.
+
+        A gateway that was down (or whose channel was dead) accumulates events.
+        Replaying them on recovery is a flood: stale ``completed``/``crash``
+        events wake the agent for jobs that are long closed, and every
+        ``notify_html`` lights an in-app notification for old news. The job
+        history is still visible in the dashboard's jobs view — only the
+        wake-ups and pings are dropped. 0 disables the guard.
+        """
+        try:
+            return float(getattr(self.config, "tail_max_age_seconds", 0) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    @staticmethod
+    def _event_age_seconds(ts: Any) -> float | None:
+        if not isinstance(ts, str) or not ts.strip():
+            return None
+        raw = ts.strip().replace("Z", "+00:00")
+        try:
+            parsed = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - parsed).total_seconds()
+
     def _poll_new_events(self) -> list[dict]:
         """Read-only poll for events after the high-watermark. Advances it."""
         path = self._jobs_db()
@@ -369,10 +407,19 @@ class BackendChannel(BaseChannel):
         except Exception as e:
             logger.warning("Backend tailer poll failed: {}", e)
             return []
+        max_age = self._max_event_age()
         events = []
+        stale = 0
         for row in rows:
             event_id, job_id, ts, event_type, level, message, payload = row
             self._watermark = max(self._watermark, int(event_id))
+            if max_age > 0:
+                age = self._event_age_seconds(ts)
+                if age is not None and age > max_age:
+                    # Still advance the watermark: a skipped event must never be
+                    # replayed on the next poll.
+                    stale += 1
+                    continue
             parsed_payload: Any = {}
             if payload:
                 if isinstance(payload, str):
@@ -392,6 +439,12 @@ class BackendChannel(BaseChannel):
                     "message": message or "",
                     "payload": parsed_payload,
                 }
+            )
+        if stale:
+            logger.info(
+                "Backend tailer skipped {} event(s) older than {}s while catching up",
+                stale,
+                int(max_age),
             )
         if rows:
             _save_watermark(self._watermark_path, self._watermark)

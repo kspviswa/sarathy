@@ -18,6 +18,14 @@ from sarathy.config.schema import Config
 # backpressure on one channel cannot stall delivery to others.
 _CHANNEL_QUEUE_MAXSIZE = 100
 
+# Backoff between channel start attempts (seconds). A channel that fails to
+# bind its port — typically a restart racing the previous process's teardown —
+# used to be dead for the life of the gateway: one ERROR line at boot and
+# nothing ever retried. On 2026-11-23 that silently killed the backend channel
+# (and with it every dashboard job notification) for five days. Retry instead:
+# the conflict is transient by nature. Total budget ≈ 67 s.
+_CHANNEL_START_RETRY_DELAYS = (2.0, 5.0, 10.0, 20.0, 30.0)
+
 
 class ChannelManager:
     """
@@ -43,6 +51,7 @@ class ChannelManager:
         self._dispatch_task: asyncio.Task | None = None
         self._channel_queues: dict[str, asyncio.Queue[OutboundMessage]] = {}
         self._worker_tasks: dict[str, asyncio.Task] = {}
+        self._stopping = False
 
         self._init_channels()
 
@@ -151,11 +160,44 @@ class ChannelManager:
                 logger.warning("Backend channel not available: {}", e)
 
     async def _start_channel(self, name: str, channel: BaseChannel) -> None:
-        """Start a channel and log any exceptions."""
-        try:
-            await channel.start()
-        except Exception as e:
-            logger.error("Failed to start channel {}: {}", name, e)
+        """Start a channel, retrying transient failures with backoff.
+
+        ``channel.start()`` runs forever when it succeeds; it returns/raises
+        only when it could not start. A bind conflict is the common transient
+        case (restart racing the old process), so retry before giving up — a
+        channel that never starts is invisible: the gateway looks healthy while
+        an entire trigger path is dead.
+        """
+        delays = (0.0, *_CHANNEL_START_RETRY_DELAYS)
+        last_error: Exception | None = None
+        for attempt, delay in enumerate(delays, start=1):
+            if self._stopping:
+                return
+            if delay:
+                await asyncio.sleep(delay)
+            try:
+                await channel.start()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                last_error = e
+                logger.error(
+                    "Failed to start channel {} (attempt {}/{}): {}",
+                    name,
+                    attempt,
+                    len(delays),
+                    e,
+                )
+                continue
+            if last_error is not None:
+                logger.info("Channel {} started on attempt {}", name, attempt)
+            return
+        logger.error(
+            "Channel {} could not be started after {} attempts: {}",
+            name,
+            len(delays),
+            last_error,
+        )
 
     def _ensure_workers(self) -> None:
         """Create one bounded queue + worker task per registered channel."""
@@ -221,6 +263,8 @@ class ChannelManager:
             logger.warning("No channels enabled")
             return
 
+        self._stopping = False
+
         # Start outbound dispatcher (spawns per-channel workers)
         self._dispatch_task = asyncio.create_task(self._dispatch_outbound())
 
@@ -236,6 +280,7 @@ class ChannelManager:
     async def stop_all(self) -> None:
         """Stop all channels and the dispatcher."""
         logger.info("Stopping all channels...")
+        self._stopping = True
 
         # Stop dispatcher (its finally block cancels per-channel workers)
         if self._dispatch_task:

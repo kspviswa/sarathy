@@ -183,6 +183,9 @@ class BackendConfig(Base):
     tail_event_types: list[str] = Field(
         default_factory=lambda: ["needs_input", "crash", "stalled"]
     )
+    # Events older than this are skipped while catching up (never replayed as
+    # wakes/pings after downtime). 0 disables the guard.
+    tail_max_age_seconds: int = 1800
 
 
 class AskConfig(Base):

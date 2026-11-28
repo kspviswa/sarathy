@@ -197,3 +197,56 @@ async def test_unknown_channel_is_logged_and_ignored() -> None:
             await router
         except asyncio.CancelledError:
             pass
+
+
+# ---------------------------------------------------------------------------
+# Start retries (2026-11-23 outage: one bind conflict killed the backend
+# channel — and every dashboard job notification — for the life of the gateway)
+# ---------------------------------------------------------------------------
+
+
+class _FlakyStartChannel(_FakeChannel):
+    """Fails ``fail_times`` starts (bind conflict), then runs forever."""
+
+    def __init__(self, fail_times: int) -> None:
+        super().__init__()
+        self.fail_times = fail_times
+        self.attempts = 0
+        self.forever = asyncio.Event()
+
+    async def start(self) -> None:
+        self.attempts += 1
+        if self.attempts <= self.fail_times:
+            raise OSError(98, "address already in use")
+        self._running = True
+        await self.forever.wait()
+
+
+@pytest.mark.asyncio
+async def test_start_channel_retries_transient_failures(monkeypatch) -> None:
+    import sarathy.channels.manager as manager_mod
+
+    monkeypatch.setattr(manager_mod, "_CHANNEL_START_RETRY_DELAYS", (0.0, 0.0))
+    ch = _FlakyStartChannel(fail_times=2)
+    mgr = _manager({"backend": ch})
+
+    task = asyncio.create_task(mgr._start_channel("backend", ch))
+    try:
+        await _wait_until(lambda: ch.is_running)
+        assert ch.attempts == 3, "must retry until the bind succeeds"
+    finally:
+        ch.forever.set()
+        await asyncio.wait_for(task, timeout=2)
+
+
+@pytest.mark.asyncio
+async def test_start_channel_gives_up_after_the_budget(monkeypatch, caplog) -> None:
+    import sarathy.channels.manager as manager_mod
+
+    monkeypatch.setattr(manager_mod, "_CHANNEL_START_RETRY_DELAYS", (0.0, 0.0))
+    ch = _FlakyStartChannel(fail_times=99)
+    mgr = _manager({"backend": ch})
+
+    await asyncio.wait_for(mgr._start_channel("backend", ch), timeout=5)
+    assert ch.attempts == 3  # initial + 2 retries, then it stops trying
+    assert not ch.is_running

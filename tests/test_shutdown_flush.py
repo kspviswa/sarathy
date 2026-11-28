@@ -142,3 +142,34 @@ def test_process_alive_detects_a_running_and_a_finished_pid(tmp_path):
         if child.poll() is None:  # pragma: no cover — safety net
             child.kill()
             child.wait(timeout=5)
+
+
+def test_stop_gateway_kills_a_process_that_ignores_sigterm(tmp_path, monkeypatch):
+    """A hung teardown must not leave the port held for the next gateway.
+
+    2026-11-23: the old gateway took ~40 s to release 18791, the replacement
+    started anyway, its backend channel failed to bind and stayed dead.
+    """
+    monkeypatch.setattr(gm, "get_pid_file_path", lambda: tmp_path / "gateway.pid")
+
+    child_code = (
+        "import signal, sys, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "print('ready', flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    child = subprocess.Popen(
+        [sys.executable, "-c", child_code], stdout=subprocess.PIPE
+    )
+    try:
+        assert child.stdout is not None
+        assert child.stdout.readline().strip() == b"ready"
+        gm.write_pid(child.pid)
+
+        assert gm.stop_gateway(timeout=0.3) is True
+        assert child.poll() is not None
+        assert gm.read_pid() is None
+    finally:
+        if child.poll() is None:  # pragma: no cover — safety net
+            child.kill()
+        child.wait(timeout=5)

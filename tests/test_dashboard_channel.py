@@ -300,6 +300,21 @@ async def test_workspace_file_read_write_and_traversal(tmp_path) -> None:
         resp = await client.get("/api/workspace/file", params={"path": "missing.txt"}, headers=headers)
         assert resp.status == 404
 
+        # Absolute paths INSIDE the workspace are accepted — job rows written by
+        # consult follow-ups store absolute spec_paths, and the Jobs tab must
+        # still read them (Viswa, 2026-11-29).
+        resp = await client.get(
+            "/api/workspace/file", params={"path": str(workspace / "notes.txt")}, headers=headers
+        )
+        assert resp.status == 200
+        assert (await resp.json())["content"] == "hi from workspace"
+
+        # An absolute path outside the workspace is still refused.
+        resp = await client.get(
+            "/api/workspace/file", params={"path": str(tmp_path / "escape.txt")}, headers=headers
+        )
+        assert resp.status == 400
+
 
 @pytest.mark.asyncio
 async def test_workspace_tree(tmp_path) -> None:

@@ -1356,8 +1356,17 @@ class DashboardChannel(BaseChannel):
         return self._load_full_config().workspace_path
 
     def _safe_workspace_path(self, rel: str) -> Path:
+        """Resolve a workspace-relative path, tolerating absolute paths.
+
+        Job rows written by some callers (consult follow-ups) store an ABSOLUTE
+        spec_path while jobctl stores a relative one. Stripping the leading "/"
+        from an absolute path silently produced a nonexistent nested path, so
+        the Jobs tab showed no spec for those jobs. Absolute paths are accepted
+        only when they resolve inside the workspace.
+        """
         root = self._workspace_root().resolve()
-        p = (root / rel.lstrip("/")).resolve()
+        raw = Path(rel)
+        p = (raw if raw.is_absolute() else root / raw).resolve()
         if root != p and root not in p.parents:
             raise ValueError("path escapes workspace")
         return p

@@ -164,6 +164,17 @@ export function useConsult(initialKey: string | null = null) {
       if (!selectedKey) return;
       const key = selectedKey;
       const baseline = messagesRef.current.length;
+      // Show the follow-up immediately — a consult turn can take a while to
+      // start, and a composer that swallows the words until the server answers
+      // reads as a broken thread. The optimistic bubble is replaced by the
+      // server transcript as soon as it contains the message.
+      const optimistic: ChatMessage = {
+        role: "user",
+        content,
+        quotes,
+        bubbleId: `consult-local-${Date.now()}`,
+      };
+      setMessages((prev) => [...prev, optimistic]);
       setSending(true);
       try {
         await api.sendChatFull({
@@ -173,15 +184,6 @@ export function useConsult(initialKey: string | null = null) {
           quotes,
           sessionKey: key,
         });
-        setMessages((prev) => [
-          ...prev,
-          {
-            role: "user",
-            content,
-            quotes,
-            bubbleId: `consult-local-${Date.now()}`,
-          },
-        ]);
         for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt += 1) {
           await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
           if (!mounted.current || selectedKey !== key) return;
@@ -189,7 +191,9 @@ export function useConsult(initialKey: string | null = null) {
             const session = await api.session(key);
             if (!mounted.current || selectedKey !== key) return;
             const next = toChatMessages(session.messages ?? []);
-            setMessages(next);
+            // Until the server transcript carries the follow-up, keep the
+            // optimistic bubble so the thread never blinks empty.
+            if (next.length >= baseline + 1) setMessages(next);
             if (next.length > baseline && (!session.turn || !session.turn.active)) {
               break;
             }
@@ -198,6 +202,13 @@ export function useConsult(initialKey: string | null = null) {
           }
         }
         await loadThreads();
+      } catch (err) {
+        // The send failed — drop the optimistic bubble so the thread tells the
+        // truth, and let the caller surface the error.
+        if (mounted.current) {
+          setMessages((prev) => prev.filter((m) => m !== optimistic));
+        }
+        throw err;
       } finally {
         if (mounted.current) setSending(false);
       }

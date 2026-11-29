@@ -280,6 +280,24 @@ describe("Consult tab — both shells", () => {
     );
   });
 
+  it("shows the follow-up in the transcript immediately, before the server replies", async () => {
+    // The composer must never swallow the words until the turn starts — a
+    // consult turn can take a while, and a thread that looks empty reads as a
+    // broken send. The optimistic bubble lands at once and is replaced by the
+    // server transcript when it arrives.
+    render(<DesktopConsultView onNewConsult={vi.fn()} onOpenFiles={vi.fn()} />);
+    expect((await screen.findAllByTestId("consult-thread")).length).toBe(2);
+    fireEvent.click(screen.getAllByTestId("consult-thread")[0]);
+    await waitFor(() =>
+      expect(screen.getByTestId("desktop-send")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByTestId("desktop-send"));
+
+    const chat = screen.getByTestId("desktop-chat");
+    expect(within(chat).getAllByText("follow-up").length).toBeGreaterThan(0);
+  });
+
   it("declares the same controls on mobile and returns from case to list", async () => {
     render(<MobileConsultView onNewConsult={vi.fn()} onOpenFiles={vi.fn()} />);
 

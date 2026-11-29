@@ -32,11 +32,11 @@ export interface ConsultChatProps {
   onNewConsult: () => void;
   onOpenFile: (path: string) => void;
   /**
-   * The case answer, rendered at the top of the transcript so it scrolls with
-   * the thread — the consult home Viswa asked for. The chat shell decides where
-   * to place it (above the message list, inside the same scroll area).
+   * The case answer, rendered at the bottom of the transcript so it scrolls
+   * with the thread — the consult home Viswa asked for. The chat shell decides
+   * where to place it (after the message list, inside the same scroll area).
    */
-  header?: ReactNode;
+  footer?: ReactNode;
 }
 
 export function ConsultSurface({
@@ -194,7 +194,7 @@ export function ConsultSurface({
         onStop,
         onNewConsult,
         onOpenFile: onOpenFiles,
-        header: answer,
+        footer: answer,
       })}
     </div>
   ) : (

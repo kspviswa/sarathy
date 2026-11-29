@@ -50,7 +50,7 @@ export function ConsultView({
           onOpenFile={props.onOpenFile}
           sessionKey={consult.selectedKey ?? undefined}
           onBrowseFiles={() => props.onOpenFile("")}
-          header={props.header}
+          footer={props.footer}
         />
       )}
     />

@@ -20,7 +20,7 @@ vi.mock("@/views/ChatView", () => ({
     messages,
     onSend,
     onNewChat,
-    header,
+    footer,
   }: {
     messages: { content: string }[];
     onSend: (
@@ -31,10 +31,10 @@ vi.mock("@/views/ChatView", () => ({
       quotes?: { text: string; source_role?: string }[],
     ) => Promise<void>;
     onNewChat: () => void;
-    header?: React.ReactNode;
+    footer?: React.ReactNode;
   }) => (
     <div data-testid="desktop-chat">
-      {header}
+      {footer}
       {messages.map((message, index) => (
         <div key={index}>{message.content}</div>
       ))}
@@ -60,7 +60,7 @@ vi.mock("@/mobile/ChatView", () => ({
     messages,
     onSend,
     onNewChat,
-    header,
+    footer,
   }: {
     messages: { content: string }[];
     onSend: (
@@ -71,10 +71,10 @@ vi.mock("@/mobile/ChatView", () => ({
       quotes?: { text: string; source_role?: string }[],
     ) => Promise<void>;
     onNewChat: () => void;
-    header?: React.ReactNode;
+    footer?: React.ReactNode;
   }) => (
     <div data-testid="mobile-chat">
-      {header}
+      {footer}
       {messages.map((message, index) => (
         <div key={index}>{message.content}</div>
       ))}

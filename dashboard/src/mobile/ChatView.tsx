@@ -98,7 +98,7 @@ export function ChatView({
   onFollowUpSeedConsumed,
   onOpenSessions,
   onBrowseFiles,
-  header = null,
+  footer = null,
 }: {
   messages: ChatMessage[];
   streaming: boolean;
@@ -126,11 +126,11 @@ export function ChatView({
   /** Switch to the Files tab (spec §A). */
   onBrowseFiles?: () => void;
   /**
-   * Content rendered at the very top of the transcript, inside the scroll area
+   * Content rendered at the bottom of the transcript, inside the scroll area
    * so it scrolls with the messages. The Consult tab uses this for the case
-   * answer — the answer is the first thing in the thread.
+   * answer — after the dispatch messages and the acknowledgement.
    */
-  header?: ReactNode;
+  footer?: ReactNode;
 }) {
   const [input, setInput] = useState("");
   const [composerPreview, setComposerPreview] = useState(false);
@@ -483,7 +483,6 @@ export function ChatView({
             className="flex w-full flex-col gap-3"
             data-testid="mobile-message-list"
           >
-            {header}
             {messages.map((m, i) => (
               <MobileMessage
                 key={m.bubbleId ?? m.turnId ?? m.messageId ?? i}
@@ -509,6 +508,7 @@ export function ChatView({
               "Sarathy is responding…". Both SPAs render the same component off
               the same `deriveLiveTurnStatus` (spec 134 §B). */}
             {streaming && liveStatus && <LiveStatus {...liveStatus} />}
+            {footer}
           </div>
           <JumpToLatest
             show={showJump}

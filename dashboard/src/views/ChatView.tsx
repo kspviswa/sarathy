@@ -291,7 +291,7 @@ export function ChatView({
   messagesRef,
   followUpSeed = null,
   onFollowUpSeedConsumed,
-  header = null,
+  footer = null,
 }: {
   messages: ChatMessage[];
   streaming: boolean;
@@ -321,12 +321,12 @@ export function ChatView({
   /** Called once a `followUpSeed` has been applied, so the owner can clear it. */
   onFollowUpSeedConsumed?: () => void;
   /**
-   * Content rendered at the very top of the transcript, inside the scroll area
+   * Content rendered at the bottom of the transcript, inside the scroll area
    * so it scrolls with the messages. The Consult tab uses this for the case
-   * answer — the answer is the first thing in the thread, not a separate header
-   * that steals vertical space from the conversation.
+   * answer — after the dispatch messages and the acknowledgement, so the
+   * thread reads in order: case opened → ack → the applied answer.
    */
-  header?: ReactNode;
+  footer?: ReactNode;
 }) {
   const [input, setInput] = useState("");
   const [composerPreview, setComposerPreview] = useState(false);
@@ -1014,7 +1014,6 @@ export function ChatView({
             className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4"
             data-testid="message-list"
           >
-            {header}
             {messages.length === 0 ? (
               loading ? (
                 <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
@@ -1064,6 +1063,7 @@ export function ChatView({
                mobile; the decision lives in `deriveLiveTurnStatus`. */
               <LiveStatus {...liveStatus} elapsedMs={elapsed} />
             )}
+            {footer}
           </div>
           <JumpToLatest
             show={showJump}

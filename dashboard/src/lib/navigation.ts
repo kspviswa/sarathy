@@ -22,6 +22,7 @@ export type SettingsSegment =
 export type NavSection =
   | "chat"
   | "ask"
+  | "consult"
   | "voice"
   | "sessions"
   | "files"
@@ -54,6 +55,8 @@ export function toSection(tab: string | undefined | null): NavTarget | null {
       return { section: "chat" };
     case "ask":
       return { section: "ask" };
+    case "consult":
+      return { section: "consult" };
     case "voice":
       return { section: "voice" };
     case "jobs":

@@ -7,6 +7,7 @@ import {
   History,
   LogOut,
   MessageSquareText,
+  MessagesSquare,
   Mic,
   Search,
   Settings,
@@ -42,7 +43,7 @@ import {
   useTurn,
 } from "@/lib/turn";
 import { ThemeProvider } from "@/lib/theme";
-import type { SessionInfo } from "@/lib/types";
+import type { ConsultThread, SessionInfo } from "@/lib/types";
 import { DASHBOARD_SESSION_KEY, resetLastSession, useLastSession } from "@/lib/useLastSession";
 import { useNotificationPref } from "@/lib/useNotificationPref";
 import { useNotifications } from "@/lib/useNotifications";
@@ -52,6 +53,7 @@ import { attemptVoiceAwareNav, type VoiceNavPhase } from "@/lib/voice/tabLock";
 import { DashboardSocket } from "@/lib/ws";
 import { AskView } from "@/views/AskView";
 import { ChatView, type ChatMessage } from "@/views/ChatView";
+import { ConsultView } from "@/views/ConsultView";
 import { FilesView } from "@/views/FilesView";
 import { JobsView } from "@/views/JobsView";
 import { PairView } from "@/views/PairView";
@@ -70,6 +72,7 @@ export type Section = NavSection;
 const SECTIONS: { id: Section; label: string; icon: typeof Gauge; mobile?: boolean }[] = [
   { id: "chat", label: "Chat", icon: MessageSquareText, mobile: true },
   { id: "ask", label: "Ask", icon: Sparkles, mobile: true },
+  { id: "consult", label: "Consult", icon: MessagesSquare, mobile: true },
   { id: "voice", label: "Voice", icon: Mic, mobile: true },
   { id: "sessions", label: "Sessions", icon: History, mobile: true },
   { id: "files", label: "Files", icon: FileCode2, mobile: true },
@@ -80,6 +83,7 @@ const SECTIONS: { id: Section; label: string; icon: typeof Gauge; mobile?: boole
 function AppInner() {
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [section, setSection] = useState<Section>("chat");
+  const [consultThreadKey, setConsultThreadKey] = useState<string | null>(null);
   const [settingsSegment, setSettingsSegment] = useState<SettingsSegment>("form");
   const [transcriptKey, setTranscriptKey] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -135,6 +139,11 @@ function AppInner() {
           window.dispatchEvent(new CustomEvent("sarathy:open-job", { detail: { id } }));
         }
       }
+      const params = new URLSearchParams(window.location.search);
+      if (toSection(params.get("section"))?.section === "consult") {
+        setConsultThreadKey(params.get("thread"));
+        setSection("consult");
+      }
     };
     handleHashChange();
     window.addEventListener("hashchange", handleHashChange);
@@ -161,6 +170,7 @@ function AppInner() {
   // Tab navigation: swap the main area and clear that section's unread badge.
   const selectSection = useCallback((next: Section) => {
     setSection((prev) => (prev === next ? prev : next));
+    if (next !== "consult") setConsultThreadKey(null);
     setUnread((prev) => ({ ...prev, [next]: 0 }));
     setRailOpen(false);
   }, []);
@@ -408,6 +418,18 @@ function AppInner() {
   const handleOpenThread = useCallback(
     (text: string) => {
       if (!text.trim()) return;
+      setFollowUpSeed({ text, nonce: Date.now() });
+      requestSection("chat");
+    },
+    [requestSection],
+  );
+
+  const handleNewConsult = useCallback(
+    (thread: ConsultThread | null) => {
+      const topic = thread?.case?.title || thread?.topic || thread?.case_id;
+      const text = topic
+        ? `Start a new consult for ${topic} (${thread?.persona ?? "consult"}): what should I ask next?`
+        : "Start a new consult for a cross-border tax case: what should I ask next?";
       setFollowUpSeed({ text, nonce: Date.now() });
       requestSection("chat");
     },
@@ -682,6 +704,14 @@ function AppInner() {
             <div className="h-full overflow-y-auto">
               <AskView />
             </div>
+          )}
+
+          {section === "consult" && (
+            <ConsultView
+              initialThreadKey={consultThreadKey}
+              onNewConsult={handleNewConsult}
+              onOpenFiles={handleOpenFile}
+            />
           )}
 
           {section === "voice" && (

@@ -136,6 +136,10 @@ class Session:
 
         from sarathy.utils.helpers import ensure_dir
 
+        if SessionManager._is_consult_session(self.key):
+            logger.debug("Refusing to archive consult session {}", self.key)
+            return
+
         archive_dir = Path(self._get_archive_dir())
         ensure_dir(archive_dir)
 
@@ -234,13 +238,20 @@ class SessionManager:
         """Cron jobs use a stable per-job key 'cron:<job_id>'."""
         return key.startswith("cron:")
 
+    @staticmethod
+    def _is_consult_session(key: str) -> bool:
+        """Consult threads use a stable per-case key 'consult:<persona>/<case>'."""
+        return key.startswith("consult:")
+
     def _max_size_for(self, key: str) -> int | None:
         """Per-session mid-turn rotation threshold.
 
         Cron sessions must NOT rotate mid-turn (that would break a run in
         progress); they rotate between runs in get_or_create() instead.
         """
-        return None if self._is_cron_session(key) else self.max_session_size
+        if self._is_cron_session(key) or self._is_consult_session(key):
+            return None
+        return self.max_session_size
 
     def _should_rotate(self, key: str, session: Session) -> bool:
         """Decide whether a session must be archived and started fresh.
@@ -251,6 +262,8 @@ class SessionManager:
         truncated forever and never rotate — the context eventually blows up
         and the run no-ops silently while still reporting ok. See KB #305.
         """
+        if self._is_consult_session(key):
+            return False
         if not self.auto_create_new_session:
             return False
         if self._is_cron_session(key):
@@ -379,7 +392,9 @@ class SessionManager:
         path = self._get_active_session_path(session.key)
 
         messages_to_save = session.messages
-        if self._is_cron_session(session.key):
+        if self._is_consult_session(session.key):
+            pass
+        elif self._is_cron_session(session.key):
             safety_cap = self._max_session_messages * 10
             if len(messages_to_save) > safety_cap:
                 messages_to_save = messages_to_save[-safety_cap:]
@@ -492,6 +507,15 @@ class SessionManager:
         session so disk reads (dashboard /api/session, gateway restart) do not
         resurrect the archived conversation.
         """
+        if self._is_consult_session(key):
+            existing = self._cache.get(key) or self._load(key)
+            if existing is None:
+                existing = Session(key=key, max_size=None)
+            existing._manager = self
+            self._cache[key] = existing
+            logger.debug("Refusing to rotate consult session {}", key)
+            return existing
+
         new_session = Session(key=key, max_size=self._max_size_for(key))
         new_session._manager = self
 
@@ -781,12 +805,20 @@ class SessionManager:
             try:
                 if filepath.stat().st_mtime >= cutoff:
                     continue
+                first_line = ""
+                with open(filepath, encoding="utf-8") as f:
+                    first_line = f.readline().strip()
+                metadata = json.loads(first_line) if first_line else {}
+                key = metadata.get("key") if isinstance(metadata, dict) else None
+                if isinstance(key, str) and self._is_consult_session(key):
+                    continue
                 if keep_unverified:
-                    with open(filepath, encoding="utf-8") as f:
-                        first_line = f.readline().strip()
-                    if first_line:
-                        meta = json.loads(first_line)
-                        if meta.get("_type") == "metadata" and not meta.get("archived", False):
+                    if metadata:
+                        if (
+                            isinstance(metadata, dict)
+                            and metadata.get("_type") == "metadata"
+                            and not metadata.get("archived", False)
+                        ):
                             stats["kept_unverified"] += 1
                             continue
                 size = filepath.stat().st_size

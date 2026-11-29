@@ -156,6 +156,59 @@ def normalize_envelope(data: Any) -> tuple[dict | None, str | None]:
     return envelope, None
 
 
+def _consult_keys_in_targets(raw: Any) -> list[str]:
+    candidates: list[str] = []
+    if isinstance(raw, str):
+        candidates.append(raw)
+        if raw.lstrip().startswith("["):
+            try:
+                decoded = json.loads(raw)
+            except (TypeError, ValueError):
+                decoded = None
+            if isinstance(decoded, list):
+                candidates.extend(item for item in decoded if isinstance(item, str))
+    elif isinstance(raw, (list, tuple)):
+        for item in raw:
+            if isinstance(item, str):
+                candidates.append(item)
+            elif isinstance(item, dict):
+                channel = str(item.get("channel") or "").strip()
+                chat_id = str(item.get("chat_id") or item.get("chatId") or "").strip()
+                if channel and chat_id:
+                    candidates.append(f"{channel}:{chat_id}")
+    elif isinstance(raw, dict):
+        channel = str(raw.get("channel") or "").strip()
+        chat_id = str(raw.get("chat_id") or raw.get("chatId") or "").strip()
+        if channel and chat_id:
+            candidates.append(f"{channel}:{chat_id}")
+    return [item for item in candidates if item.startswith("consult:")]
+
+
+def resolve_consult_session(envelope: dict) -> str | None:
+    payload = envelope.get("payload")
+    payload = payload if isinstance(payload, dict) else {}
+    extra = payload.get("extra")
+    extra = extra if isinstance(extra, dict) else {}
+
+    for source in (
+        envelope.get("source_session_id"),
+        payload.get("source_session_id"),
+        extra.get("source_session_id"),
+    ):
+        if isinstance(source, str) and source.startswith("consult:"):
+            return source
+
+    for targets in (
+        envelope.get("escalate_to"),
+        payload.get("escalate_to"),
+        extra.get("escalate_to"),
+    ):
+        found = _consult_keys_in_targets(targets)
+        if found:
+            return found[0]
+    return None
+
+
 def envelope_to_inbound(envelope: dict) -> InboundMessage:
     """Build the isolated-session InboundMessage for a validated envelope."""
     event_type = envelope["event_type"]
@@ -170,7 +223,7 @@ def envelope_to_inbound(envelope: dict) -> InboundMessage:
         chat_id=chat_id,
         content=format_event_text(event_type, source, job_id, str(message or "")),
         metadata=dict(envelope),
-        session_key_override=f"backend:{chat_id}",
+        session_key_override=resolve_consult_session(envelope) or f"backend:{chat_id}",
     )
 
 
@@ -485,7 +538,7 @@ class BackendChannel(BaseChannel):
                 event["event_type"], sender_id, job_id, event["message"]
             ),
             metadata=envelope,
-            session_key_override=f"backend:job-{job_id}",
+            session_key_override=resolve_consult_session(envelope) or f"backend:job-{job_id}",
         )
 
     async def _tail_loop(self) -> None:

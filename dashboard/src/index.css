@@ -257,6 +257,9 @@
   font-size: calc(15px * var(--composer-font-scale, 1));
   font-family: var(--chat-font-family);
 }
+[data-testid="mobile-composer-input"][data-chat-composer] {
+  font-size: calc(16px * var(--composer-font-scale, 1));
+}
 [data-chat-composer] .md {
   font-size: inherit;
   line-height: 1.625;

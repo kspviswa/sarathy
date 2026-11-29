@@ -184,7 +184,7 @@ describe("Mobile nav — six scrollable tabs, nothing dropped", () => {
     vi.unstubAllGlobals();
   });
 
-  it("renders seven tabs, in the order Chat, Ask, Voice, Jobs, Settings, Sessions, Files", async () => {
+  it("renders eight tabs, in the order Chat, Ask, Consult, Voice, Jobs, Settings, Sessions, Files", async () => {
     render(<MobileApp />);
     const strip = await screen.findByTestId("mobile-tabbar-scroll");
 
@@ -195,6 +195,7 @@ describe("Mobile nav — six scrollable tabs, nothing dropped", () => {
     expect(labels).toEqual([
       "Chat",
       "Ask",
+      "Consult",
       "Voice",
       "Jobs",
       "Settings",

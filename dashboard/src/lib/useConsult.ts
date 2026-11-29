@@ -1,0 +1,172 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { api } from "@/lib/api";
+import { groupConsultThreads, toChatMessages } from "@/lib/consult";
+import type { Quote } from "@/lib/quotes";
+import type {
+  ConsultCaseDetail,
+  ConsultThread,
+  ConsultThreadGroup,
+} from "@/lib/types";
+import type { ChatMessage } from "@/views/ChatView";
+
+const POLL_INTERVAL_MS = 500;
+const POLL_ATTEMPTS = 40;
+
+export function useConsult(initialKey: string | null = null) {
+  const [threads, setThreads] = useState<ConsultThread[]>([]);
+  const [groups, setGroups] = useState<ConsultThreadGroup[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(initialKey);
+  const [detail, setDetail] = useState<ConsultCaseDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [transcriptLoading, setTranscriptLoading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const mounted = useRef(true);
+  const messagesRef = useRef<ChatMessage[]>([]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  const loadThreads = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await api.consultThreads();
+      const list = response.threads ?? [];
+      if (!mounted.current) return;
+      setThreads(list);
+      setGroups(response.groups ?? groupConsultThreads(list));
+    } catch (err) {
+      if (mounted.current) {
+        setError(err instanceof Error ? err.message : "Could not load consult threads");
+      }
+    } finally {
+      if (mounted.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadThreads();
+  }, [loadThreads]);
+
+  useEffect(() => {
+    if (!selectedKey) {
+      setDetail(null);
+      setMessages([]);
+      return;
+    }
+    let cancelled = false;
+    setDetail(null);
+    setMessages([]);
+    setDetailLoading(true);
+    setTranscriptLoading(true);
+    void Promise.all([
+      api.consultCase(selectedKey).catch(() => null),
+      api.session(selectedKey).catch(() => null),
+    ]).then(([caseDetail, session]) => {
+      if (cancelled || !mounted.current) return;
+      setDetail(caseDetail);
+      setMessages(toChatMessages(session?.messages ?? []));
+      setDetailLoading(false);
+      setTranscriptLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedKey]);
+
+  const selectThread = useCallback((key: string | null) => {
+    setSelectedKey(key);
+  }, []);
+
+  const sendFollowUp = useCallback(
+    async (
+      content: string,
+      media?: string[],
+      replyTo?: string | null,
+      _replyToContent?: string,
+      quotes?: Quote[],
+    ) => {
+      if (!selectedKey) return;
+      const key = selectedKey;
+      const baseline = messagesRef.current.length;
+      setSending(true);
+      try {
+        await api.sendChatFull({
+          content,
+          media,
+          replyTo,
+          quotes,
+          sessionKey: key,
+        });
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: "user",
+            content,
+            quotes,
+            bubbleId: `consult-local-${Date.now()}`,
+          },
+        ]);
+        for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt += 1) {
+          await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+          if (!mounted.current || selectedKey !== key) return;
+          try {
+            const session = await api.session(key);
+            if (!mounted.current || selectedKey !== key) return;
+            const next = toChatMessages(session.messages ?? []);
+            setMessages(next);
+            if (next.length > baseline && (!session.turn || !session.turn.active)) {
+              break;
+            }
+          } catch {
+            break;
+          }
+        }
+        await loadThreads();
+      } finally {
+        if (mounted.current) setSending(false);
+      }
+    },
+    [loadThreads, selectedKey],
+  );
+
+  const stop = useCallback(async () => {
+    if (!selectedKey) return;
+    await api.stopChat(selectedKey);
+  }, [selectedKey]);
+
+  const selectedThread = useMemo(
+    () => threads.find((thread) => thread.key === selectedKey) ?? null,
+    [selectedKey, threads],
+  );
+
+  return {
+    threads,
+    groups,
+    loading,
+    error,
+    selectedKey,
+    selectedThread,
+    selectThread,
+    detail,
+    detailLoading,
+    messages,
+    transcriptLoading,
+    sending,
+    sendFollowUp,
+    stop,
+    refresh: loadThreads,
+  };
+}

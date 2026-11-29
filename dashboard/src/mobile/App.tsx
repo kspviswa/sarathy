@@ -7,6 +7,7 @@ import {
   FileCode2,
   History,
   MessageSquareText,
+  MessagesSquare,
   Mic,
   Settings,
   Sparkles,
@@ -21,6 +22,7 @@ import { NotificationControls } from "@/components/NotificationControls";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { api, AuthError, clearToken, getToken } from "@/lib/api";
+import type { ConsultThread } from "@/lib/types";
 import { setActiveAskThreadId, subscribeAskHistoryRequest } from "@/lib/ask";
 import { toSection } from "@/lib/navigation";
 import { attemptVoiceAwareNav, type VoiceNavPhase } from "@/lib/voice/tabLock";
@@ -45,6 +47,7 @@ import { SettingsView, type SettingsSegment } from "@/views/SettingsView";
 import { cn } from "@/lib/utils";
 import { AskView } from "./AskView";
 import { ChatView } from "./ChatView";
+import { ConsultView } from "./ConsultView";
 import { FilesView } from "./FilesView";
 import { JobsView } from "./JobsView";
 import { SessionsView } from "./SessionsView";
@@ -61,11 +64,12 @@ import { VoiceView } from "./VoiceView";
  * Config and Status merged into ONE Settings tab (spec §B) — Status is a
  * segment of the Settings surface, not a tab of its own.
  */
-type Tab = "chat" | "ask" | "voice" | "jobs" | "settings" | "sessions" | "files";
+type Tab = "chat" | "ask" | "consult" | "voice" | "jobs" | "settings" | "sessions" | "files";
 
 const TABS: { id: Tab; label: string; icon: typeof MessageSquareText }[] = [
   { id: "chat", label: "Chat", icon: MessageSquareText },
   { id: "ask", label: "Ask", icon: Sparkles },
+  { id: "consult", label: "Consult", icon: MessagesSquare },
   { id: "voice", label: "Voice", icon: Mic },
   { id: "jobs", label: "Jobs", icon: Briefcase },
   { id: "settings", label: "Settings", icon: Settings },
@@ -82,6 +86,7 @@ interface FilesSheet {
 function MobileAppInner() {
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [tab, setTab] = useState<Tab>("chat");
+  const [consultThreadKey, setConsultThreadKey] = useState<string | null>(null);
   const [settingsSegment, setSettingsSegment] = useState<SettingsSegment>("form");
   const [messages, setMessages] = useState<ChatMessageT[]>([]);
   // `streaming` is DERIVED from the server-owned turn state (spec 127 §C.1) via
@@ -153,6 +158,11 @@ function MobileAppInner() {
         setOpenFile(path || null);
         setTab("files");
       }
+      const params = new URLSearchParams(window.location.search);
+      if (toSection(params.get("section"))?.section === "consult") {
+        setConsultThreadKey(params.get("thread"));
+        setTabAllowed("consult");
+      }
     };
 
     handleHashChange();
@@ -212,6 +222,7 @@ function MobileAppInner() {
         return;
       }
       setTab(next);
+      if (next !== "consult") setConsultThreadKey(null);
       setUnread((prev) => ({ ...prev, [next]: 0 }));
     },
     [voiceNavPhase],
@@ -236,6 +247,7 @@ function MobileAppInner() {
     }
     if (target.section === "chat") setTabAllowed("chat");
     else if (target.section === "ask") setTabAllowed("ask");
+    else if (target.section === "consult") setTabAllowed("consult");
     else if (target.section === "voice") setTabAllowed("voice");
     else if (target.section === "jobs") setTabAllowed("jobs");
     else if (target.section === "sessions") setTabAllowed("sessions");
@@ -455,6 +467,18 @@ function MobileAppInner() {
     setSessionsOpen(false);
   }, []);
 
+  const handleNewConsult = useCallback(
+    (thread: ConsultThread | null) => {
+      const topic = thread?.case?.title || thread?.topic || thread?.case_id;
+      const text = topic
+        ? `Start a new consult for ${topic} (${thread?.persona ?? "consult"}): what should I ask next?`
+        : "Start a new consult for a cross-border tax case: what should I ask next?";
+      setFollowUpSeed({ text, nonce: Date.now() });
+      setTabAllowed("chat");
+    },
+    [setTabAllowed],
+  );
+
   const handleNewChat = useCallback(async () => {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -586,6 +610,13 @@ function MobileAppInner() {
           </>
         )}
         {tab === "ask" && <AskView />}
+        {tab === "consult" && (
+          <ConsultView
+            initialThreadKey={consultThreadKey}
+            onNewConsult={handleNewConsult}
+            onOpenFiles={(path) => setFilesSheet({ open: true, path })}
+          />
+        )}
         {tab === "voice" && <VoiceView onNavPhaseChange={setVoiceNavPhase} />}
         {tab === "jobs" && <JobsView />}
         {tab === "sessions" && (

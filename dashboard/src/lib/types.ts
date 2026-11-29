@@ -53,6 +53,39 @@ export interface SessionInfo {
   messageCount?: number;
 }
 
+export interface ConsultCaseMeta {
+  case_id?: string;
+  persona?: string;
+  title?: string;
+  status?: string | null;
+  opened?: string | null;
+  jurisdictions?: string[] | null;
+  markets?: string[] | null;
+}
+
+export interface ConsultThread {
+  key: string;
+  persona: string;
+  case_id: string;
+  topic?: string | null;
+  updated_at?: string | null;
+  messageCount?: number;
+  preview?: string | null;
+  case: ConsultCaseMeta | null;
+}
+
+export interface ConsultThreadGroup {
+  persona: string;
+  threads: ConsultThread[];
+}
+
+export interface ConsultCaseDetail {
+  case: ConsultCaseMeta | null;
+  advice: string[];
+  sourcesCount: number;
+  casePath: string;
+}
+
 export interface SessionMessage {
   role: string;
   content: string;
@@ -62,6 +95,7 @@ export interface SessionMessage {
   media?: string[];
   /** The turn this message belongs to, when known. */
   turn_id?: string;
+  quotes?: { text: string; source_message_id?: string; source_role?: string }[];
 }
 
 /** Authoritative per-session turn block (spec 127 §A). */

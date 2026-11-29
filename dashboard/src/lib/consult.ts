@@ -1,0 +1,60 @@
+import type { ChatMessage } from "@/views/ChatView";
+import type { ConsultThread, ConsultThreadGroup, SessionMessage } from "@/lib/types";
+
+export function parseConsultKey(key: string | null | undefined): {
+  persona: string;
+  caseId: string;
+} | null {
+  if (!key) return null;
+  const [prefix, rest] = key.split(":", 2);
+  if (prefix !== "consult" || !rest) return null;
+  const [persona, caseId] = rest.split("/", 2);
+  if (!persona || !caseId) return null;
+  return { persona, caseId };
+}
+
+export function consultKey(persona: string, caseId: string): string {
+  return `consult:${persona}/${caseId}`;
+}
+
+export function groupConsultThreads(threads: ConsultThread[]): ConsultThreadGroup[] {
+  const byPersona = new Map<string, ConsultThread[]>();
+  for (const thread of threads) {
+    const list = byPersona.get(thread.persona) ?? [];
+    list.push(thread);
+    byPersona.set(thread.persona, list);
+  }
+  return Array.from(byPersona, ([persona, group]) => ({
+    persona,
+    threads: group.sort(
+      (a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""),
+    ),
+  })).sort((a, b) => a.persona.localeCompare(b.persona));
+}
+
+export function toChatMessages(messages: SessionMessage[]): ChatMessage[] {
+  return messages.map((message, index) => ({
+    role: message.role === "user" ? "user" : "assistant",
+    content: message.content,
+    timestamp: message.timestamp,
+    turnId: message.turn_id,
+    media: message.media,
+    quotes: message.quotes as ChatMessage["quotes"],
+    bubbleId: message.turn_id ?? `${message.timestamp ?? ""}-${index}`,
+  }));
+}
+
+export function consultThreadTitle(thread: ConsultThread): string {
+  return thread.case?.title || thread.topic || thread.case_id;
+}
+
+export function consultArtifactCount(
+  detail: { advice: string[]; sourcesCount: number } | null,
+): number {
+  if (!detail) return 0;
+  return detail.advice.length + detail.sourcesCount;
+}
+
+export function consultCaseDirectory(thread: ConsultThread): string {
+  return `personas/${thread.persona}/cases/${thread.case_id}`;
+}

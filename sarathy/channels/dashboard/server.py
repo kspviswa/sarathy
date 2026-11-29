@@ -175,6 +175,9 @@ _ARCHIVE_NAME_RE = re.compile(
     r"^session-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}(?:-\d{2})?)(?:-[0-9a-f]{6})?\.jsonl$"
 )
 
+_CONSULT_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_CONSULT_YAML_RE = re.compile(r"```(?:yaml|yml)\s*\n(.*?)```", re.IGNORECASE | re.DOTALL)
+
 # Preview length for the archive browser's list rows.
 _ARCHIVE_PREVIEW_CHARS = 280
 
@@ -274,6 +277,97 @@ def _ask_quotes(raw: object) -> list[dict]:
             continue
         out.append(item)
     return out
+
+
+def _consult_key_parts(key: str) -> tuple[str, str] | None:
+    prefix, sep, rest = key.partition(":")
+    if prefix != "consult" or not sep or "/" not in rest:
+        return None
+    persona, _, case_id = rest.partition("/")
+    if not _CONSULT_SEGMENT_RE.match(persona) or not _CONSULT_SEGMENT_RE.match(case_id):
+        return None
+    return persona, case_id
+
+
+def _consult_yaml_value(raw: str) -> str | None:
+    value = raw.strip()
+    if not value or value[0] in "[{":
+        return None
+    if value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1]
+    return value or None
+
+
+def _consult_yaml_list(raw: str, lines: list[str], index: int) -> list[str] | None:
+    value = raw.strip()
+    if value.startswith("[") and value.endswith("]"):
+        items = [part.strip() for part in value[1:-1].split(",")]
+        return [item for item in items if item] or None
+    if value:
+        item = _consult_yaml_value(value)
+        return [item] if item else None
+    items: list[str] = []
+    for line in lines[index + 1 :]:
+        stripped = line.strip()
+        if stripped.startswith("- "):
+            item = _consult_yaml_value(stripped[2:])
+            if item:
+                items.append(item)
+            continue
+        if stripped:
+            break
+    return items or None
+
+
+def _parse_consult_case(path: Path) -> dict | None:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+    block = None
+    match = _CONSULT_YAML_RE.search(text)
+    if match:
+        block = match.group(1)
+    if block is None:
+        return None
+
+    lines = block.splitlines()
+    parsed: dict = {}
+    for index, line in enumerate(lines):
+        if ":" not in line or line.lstrip().startswith("- "):
+            continue
+        key, _, raw = line.partition(":")
+        field = key.strip()
+        if not field or field != key.strip():
+            continue
+        if field in ("jurisdictions", "markets"):
+            value = _consult_yaml_list(raw, lines, index)
+        else:
+            value = _consult_yaml_value(raw)
+        if value is not None:
+            parsed[field] = value
+
+    case: dict = {}
+    for field in ("case_id", "persona", "status", "opened", "title"):
+        if field in parsed:
+            case[field] = parsed[field]
+    for field in ("jurisdictions", "markets"):
+        if field in parsed:
+            case[field] = parsed[field]
+    if not case.get("title"):
+        for line in text.splitlines():
+            if line.startswith("# "):
+                title = line[2:].strip()
+                for prefix in ("Case — ", "Case - ", "Case: "):
+                    if title.startswith(prefix):
+                        title = title[len(prefix) :].strip()
+                if title:
+                    case["title"] = title
+                break
+    if not case.get("title") and case.get("case_id"):
+        case["title"] = case["case_id"]
+    return case or None
 
 
 def _ask_frame(line: bytes) -> dict | None:
@@ -1259,6 +1353,8 @@ class DashboardChannel(BaseChannel):
         app.router.add_post("/api/runtime", self._api_runtime_set)
         app.router.add_post("/api/restart", self._api_restart)
         app.router.add_get("/api/sessions", self._api_sessions)
+        app.router.add_get("/api/consult/threads", self._api_consult_threads)
+        app.router.add_get("/api/consult/case", self._api_consult_case)
         app.router.add_get("/api/sessions/archive", self._api_sessions_archive)
         app.router.add_get("/api/session", self._api_session_messages)
         app.router.add_get("/api/session/archive", self._api_session_archive)
@@ -2822,6 +2918,126 @@ class DashboardChannel(BaseChannel):
                     break
 
         return web.json_response({"sessions": sessions})
+
+    def _consult_case_dir(self, key: str) -> tuple[Path, str, str]:
+        parts = _consult_key_parts(key)
+        if parts is None:
+            raise ValueError("invalid consult key")
+        persona, case_id = parts
+        root = self._consult_personas_root()
+        path = (root / persona / "cases" / case_id).resolve()
+        if root.resolve() not in path.parents:
+            raise ValueError("path escapes personas root")
+        return path, persona, case_id
+
+    def _consult_personas_root(self) -> Path:
+        workspace = getattr(self.session_manager, "workspace", None)
+        root = Path(workspace) if workspace else self._workspace_root()
+        return root / "personas"
+
+    async def _api_consult_threads(self, request: web.Request) -> web.Response:
+        if not self.session_manager:
+            return web.json_response({"error": "sessions unavailable"}, status=503)
+
+        threads: list[dict] = []
+        for info in self.session_manager.list_sessions():
+            key = str(info.get("key") or "")
+            if _consult_key_parts(key) is None:
+                continue
+            persona, case_id = _consult_key_parts(key)
+            assert persona is not None and case_id is not None
+
+            case = None
+            try:
+                case_dir, _, _ = self._consult_case_dir(key)
+                case = _parse_consult_case(case_dir / "case.md")
+            except (ValueError, OSError):
+                case = None
+
+            preview = info.get("preview")
+            count = 0
+            try:
+                session = self.session_manager.read_session(key)
+            except Exception:
+                session = None
+            if session is not None:
+                messages = getattr(session, "messages", None) or []
+                count = len(messages)
+                if not preview:
+                    for message in messages:
+                        if message.get("role") != "user":
+                            continue
+                        _, body = split_quotes(message_text(message.get("content", "")))
+                        body = " ".join(body.split())
+                        if body:
+                            preview = body[:280]
+                            break
+
+            threads.append(
+                {
+                    "key": key,
+                    "persona": persona,
+                    "case_id": case_id,
+                    "topic": info.get("topic") or None,
+                    "updated_at": info.get("updated_at") or info.get("created_at"),
+                    "messageCount": count,
+                    "preview": preview or None,
+                    "case": case,
+                }
+            )
+
+        threads.sort(key=lambda row: (row.get("updated_at") or "", row["key"]), reverse=True)
+        grouped: dict[str, list[dict]] = {}
+        for row in threads:
+            grouped.setdefault(row["persona"], []).append(row)
+        groups = [
+            {"persona": persona, "threads": grouped[persona]}
+            for persona in sorted(grouped)
+        ]
+        return web.json_response({"threads": threads, "groups": groups})
+
+    async def _api_consult_case(self, request: web.Request) -> web.Response:
+        if not self.session_manager:
+            return web.json_response({"error": "sessions unavailable"}, status=503)
+        key = (request.query.get("key") or "").strip()
+        try:
+            case_dir, _, _ = self._consult_case_dir(key)
+        except ValueError:
+            return web.json_response({"error": "invalid consult key"}, status=400)
+
+        case = _parse_consult_case(case_dir / "case.md")
+        advice: list[str] = []
+        advice_dir = case_dir / "advice"
+        try:
+            if advice_dir.is_dir():
+                files = [p for p in advice_dir.iterdir() if p.is_file()]
+                files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+                advice = [p.name for p in files]
+        except OSError:
+            advice = []
+
+        sources_count = 0
+        sources_path = case_dir / "sources.jsonl"
+        try:
+            if sources_path.is_file():
+                with open(sources_path, encoding="utf-8", errors="replace") as f:
+                    sources_count = sum(1 for line in f if line.strip())
+        except OSError:
+            sources_count = 0
+
+        try:
+            workspace = self._consult_personas_root().resolve().parent
+            case_path = str(case_dir.relative_to(workspace))
+        except ValueError:
+            case_path = str(case_dir)
+        return web.json_response(
+            {
+                "case": case,
+                "advice": advice,
+                "sourcesCount": sources_count,
+                "casePath": case_path,
+            }
+        )
 
     async def _api_sessions_archive(self, request: web.Request) -> web.Response:
         """GET /api/sessions/archive — the archive browser's list.

@@ -2,6 +2,9 @@ import type { Quote } from "./quotes";
 import type { SlashCommand } from "./palette";
 import type {
   ConfigResponse,
+  ConsultCaseDetail,
+  ConsultThread,
+  ConsultThreadGroup,
   DevicesResponse,
   JobDetailResponse,
   JobsListResponse,
@@ -92,6 +95,7 @@ export const api = {
     media?: string[];
     replyTo?: string | null;
     quotes?: Quote[];
+    sessionKey?: string;
   }) =>
     request<{ ok: boolean }>("/api/chat", {
       method: "POST",
@@ -100,6 +104,7 @@ export const api = {
         ...(args.media?.length ? { media: args.media } : {}),
         reply_to: args.replyTo ?? null,
         ...(args.quotes?.length ? { quotes: args.quotes } : {}),
+        ...(args.sessionKey ? { session_key: args.sessionKey } : {}),
       }),
     }),
 
@@ -127,7 +132,11 @@ export const api = {
     return res.json();
   },
 
-  stopChat: () => request<{ ok: boolean }>("/api/chat/stop", { method: "POST" }),
+  stopChat: (sessionKey?: string) =>
+    request<{ ok: boolean }>("/api/chat/stop", {
+      method: "POST",
+      body: JSON.stringify(sessionKey ? { session_key: sessionKey } : {}),
+    }),
 
   getConfig: () => request<ConfigResponse>("/api/config"),
   putConfig: (data: ConfigResponse) =>
@@ -185,6 +194,15 @@ export const api = {
   restart: () => request<{ ok: boolean }>("/api/restart", { method: "POST" }),
 
   sessions: () => request<{ sessions: SessionInfo[] }>("/api/sessions"),
+
+  consultThreads: () =>
+    request<{
+      threads: ConsultThread[];
+      groups: ConsultThreadGroup[];
+    }>("/api/consult/threads"),
+
+  consultCase: (key: string) =>
+    request<ConsultCaseDetail>(`/api/consult/case?key=${encodeURIComponent(key)}`),
 
   /**
    * ARCHIVED sessions, newest first — what the Sessions tab browses (job 132

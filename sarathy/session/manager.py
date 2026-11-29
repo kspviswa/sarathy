@@ -487,15 +487,13 @@ class SessionManager:
                 logger.info("Deleted session file for key: {}", key)
             except OSError as e:
                 logger.warning("Failed to delete session file {}: {}", path, e)
-        fallback_key = "dashboard:console"
-        if key != fallback_key:
-            fb_path = self._get_active_session_path(fallback_key)
-            if fb_path.exists():
-                try:
-                    fb_path.unlink()
-                    logger.info("Deleted fallback session file for key: {}", fallback_key)
-                except OSError as e:
-                    logger.warning("Failed to delete fallback session file {}: {}", fb_path, e)
+        # NOTE (2026-11-29): there used to be a block here that ALSO unlinked
+        # the `dashboard:console` transcript whenever any other session was
+        # deleted. It dates from 2026-09-04 (e2b40f36e), when the dashboard had
+        # a single fallback session and clearing it was a crude way to stop the
+        # UI resurrecting a deleted chat. With per-session keys it is pure data
+        # loss: deleting a consult thread would have wiped the live dashboard
+        # conversation. Deleting a key must delete exactly that key.
 
     def _create_new_session(self, key: str) -> Session:
         """Create a new session file with same key.

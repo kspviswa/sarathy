@@ -67,3 +67,33 @@ def test_consult_key_is_a_consult_channel(tmp_path: Path) -> None:
     assert mgr._is_consult_session(key) is True
     assert mgr._is_cron_session(key) is False
     assert mgr.get_or_create(key) is mgr.get_or_create("consult:cross-border-tax/2027-departure")
+
+
+def test_delete_session_never_touches_the_dashboard_transcript(tmp_path: Path) -> None:
+    """Deleting a key must delete exactly that key.
+
+    Regression: `delete_session` used to also unlink `dashboard:console`
+    whenever any other session was deleted (2026-09-04, e2b40f36e). With
+    per-session keys that meant deleting a consult thread wiped the live
+    dashboard conversation.
+    """
+    mgr = _manager(tmp_path)
+
+    dash = mgr.get_or_create("dashboard:console")
+    dash.add_message("user", "the live conversation")
+    mgr.save(dash)
+
+    consult = mgr.get_or_create("consult:cross-border-tax/2027-departure")
+    consult.add_message("user", "a consult thread")
+    mgr.save(consult)
+
+    dash_path = mgr._get_active_session_path("dashboard:console")
+    consult_path = mgr._get_active_session_path("consult:cross-border-tax/2027-departure")
+    assert dash_path.exists()
+    assert consult_path.exists()
+
+    mgr.delete_session("consult:cross-border-tax/2027-departure")
+
+    assert not consult_path.exists(), "the consult thread should be gone"
+    assert dash_path.exists(), "deleting a consult thread must not delete the dashboard transcript"
+    assert "the live conversation" in dash_path.read_text()

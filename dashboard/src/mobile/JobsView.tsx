@@ -2,6 +2,7 @@ import { Briefcase, FileText, Loader2, ChevronLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { MarkdownBubble } from "@/components/MarkdownBubble";
 import { api } from "@/lib/api";
 import type { Job, JobDetailResponse, JobEvent } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
@@ -276,9 +277,9 @@ export function JobsView() {
                     <FileText className="size-4 text-muted-foreground" />
                   </div>
                   <ScrollArea className="h-64">
-                    <pre className="whitespace-pre-wrap text-sm font-mono p-3 bg-muted rounded">
-                      {selectedJob.spec_text}
-                    </pre>
+                    <div className="p-3" data-testid="job-spec">
+                      <MarkdownBubble content={selectedJob.spec_text} />
+                    </div>
                   </ScrollArea>
                 </div>
               </Card>
@@ -292,9 +293,9 @@ export function JobsView() {
                     <FileText className="size-4 text-muted-foreground" />
                   </div>
                   <ScrollArea className="h-64">
-                    <pre className="whitespace-pre-wrap text-sm font-mono p-3 bg-muted rounded">
-                      {selectedJob.result_text}
-                    </pre>
+                    <div className="p-3" data-testid="job-result">
+                      <MarkdownBubble content={selectedJob.result_text} />
+                    </div>
                   </ScrollArea>
                 </div>
               </Card>

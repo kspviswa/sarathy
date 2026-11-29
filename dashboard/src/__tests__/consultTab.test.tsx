@@ -11,6 +11,7 @@ vi.mock("@/lib/api", () => ({
     sessions: vi.fn(),
     sessionFooter: vi.fn(),
     commands: vi.fn(),
+    readFile: vi.fn(),
   },
 }));
 
@@ -156,7 +157,7 @@ function configureApi() {
   });
   vi.mocked(api.consultCase).mockResolvedValue({
     case: threads[0].case,
-    advice: ["advice/2026-11-29.md"],
+    advice: ["2026-11-29.md"],
     sourcesCount: 2,
     casePath: "personas/cross-border-tax/cases/2027-departure",
   });
@@ -170,6 +171,22 @@ function configureApi() {
       ],
       turn: { active: false },
     } as never);
+  vi.mocked(api.readFile).mockImplementation(async (path: string) => {
+    if (path.endsWith("/advice/2026-11-29.md")) {
+      return {
+        path,
+        content: "# Departure brief\n\nFile the **departure return** first.",
+      };
+    }
+    if (path.endsWith("/sources.jsonl")) {
+      return {
+        path,
+        content:
+          '{"id":"S1","title":"CRA departure guide","url":"https://canada.ca/departure"}\n',
+      };
+    }
+    return { path, content: "" };
+  });
   vi.mocked(api.sendChatFull).mockResolvedValue({ ok: true });
   vi.mocked(api.stopChat).mockResolvedValue({ ok: true });
 }
@@ -214,7 +231,7 @@ describe("Consult tab — both shells", () => {
 
     fireEvent.click(screen.getByTestId("consult-open-files"));
     expect(onOpenFiles).toHaveBeenCalledWith(
-      "personas/cross-border-tax/cases/2027-departure",
+      "personas/cross-border-tax/cases/2027-departure/case.md",
     );
   });
 
@@ -282,5 +299,33 @@ describe("Consult tab — both shells", () => {
     fireEvent.click(screen.getByTestId("consult-back"));
     expect(await screen.findByTestId("consult-thread-list")).toBeInTheDocument();
     expect(screen.queryByTestId("mobile-chat")).not.toBeInTheDocument();
+  });
+
+  it("renders the advice and evidence inside the thread, not as a folder hunt", async () => {
+    render(<DesktopConsultView onNewConsult={vi.fn()} onOpenFiles={vi.fn()} />);
+    expect((await screen.findAllByTestId("consult-thread")).length).toBe(2);
+    fireEvent.click(screen.getAllByTestId("consult-thread")[0]);
+
+    // The brief fetches the advice document and the evidence list by name.
+    await waitFor(() =>
+      expect(api.readFile).toHaveBeenCalledWith(
+        "personas/cross-border-tax/cases/2027-departure/advice/2026-11-29.md",
+      ),
+    );
+    expect(api.readFile).toHaveBeenCalledWith(
+      "personas/cross-border-tax/cases/2027-departure/sources.jsonl",
+    );
+
+    // Advice renders as markdown (bold, not literal asterisks).
+    const advice = await screen.findByTestId("consult-advice");
+    expect(advice).toHaveTextContent("2026-11-29.md");
+    expect(within(advice).getByText("departure return").tagName).toBe("STRONG");
+
+    // Evidence is present and opens on demand.
+    expect(screen.getByTestId("consult-evidence-toggle")).toHaveTextContent(
+      "Evidence · 1 source",
+    );
+    fireEvent.click(screen.getByTestId("consult-evidence-toggle"));
+    expect(screen.getByText("CRA departure guide")).toBeInTheDocument();
   });
 });

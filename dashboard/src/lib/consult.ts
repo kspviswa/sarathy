@@ -1,5 +1,6 @@
 import type { ChatMessage } from "@/views/ChatView";
 import type {
+  ConsultSource,
   ConsultThread,
   ConsultThreadGroup,
   PersonaIdentity,
@@ -62,6 +63,28 @@ export function consultArtifactCount(
 
 export function consultCaseDirectory(thread: ConsultThread): string {
   return `personas/${thread.persona}/cases/${thread.case_id}`;
+}
+
+/**
+ * Parse `sources.jsonl` — one JSON object per line. Malformed lines are
+ * skipped rather than failing the whole brief: a truncated final line should
+ * cost one citation, not the evidence panel.
+ */
+export function parseConsultSources(raw: string): ConsultSource[] {
+  const sources: ConsultSource[] = [];
+  for (const line of raw.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        sources.push(parsed as ConsultSource);
+      }
+    } catch {
+      // A malformed line is not fatal — keep the citations we can read.
+    }
+  }
+  return sources;
 }
 
 export function fallbackPersonaIdentity(slug: string): PersonaIdentity {

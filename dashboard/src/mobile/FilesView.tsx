@@ -1,9 +1,11 @@
-import { ChevronRight, FileText, Folder, FolderOpen, Loader2, Save } from "lucide-react";
+import { ChevronRight, Eye, FileText, Folder, FolderOpen, Loader2, Pencil, Save } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { FilePreview } from "@/components/FilePreview";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { filePreviewKind } from "@/lib/filePreview";
 import type { FileNode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -13,6 +15,9 @@ export function FilesView({ initialFile }: { initialFile?: string | null }) {
   const [path, setPath] = useState<string | null>(null);
   const [content, setContent] = useState("");
   const [dirty, setDirty] = useState(false);
+  // Reading surfaces never show raw markdown (Viswa's rule): markdown and
+  // data files open in the rendered preview, with source a tap away.
+  const [showSource, setShowSource] = useState(false);
   const [loadingTree, setLoadingTree] = useState(true);
   const [loadingFile, setLoadingFile] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -47,6 +52,7 @@ export function FilesView({ initialFile }: { initialFile?: string | null }) {
       setPath(res.path);
       setContent(res.content);
       setDirty(false);
+      setShowSource(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to read file");
     } finally {
@@ -87,6 +93,17 @@ export function FilesView({ initialFile }: { initialFile?: string | null }) {
           <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
             {path}
           </span>
+          {filePreviewKind(path) !== "plain" && (
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="file-view-toggle"
+              onClick={() => setShowSource((value) => !value)}
+            >
+              {showSource ? <Eye className="size-4" /> : <Pencil className="size-4" />}
+              <span className="hidden sm:inline">{showSource ? "Preview" : "Source"}</span>
+            </Button>
+          )}
           <Button size="sm" onClick={() => void save()} disabled={saving || !dirty}>
             <Save className="size-4" />
             {saving ? "Saving…" : "Save"}
@@ -96,7 +113,7 @@ export function FilesView({ initialFile }: { initialFile?: string | null }) {
           <div className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" /> Loading…
           </div>
-        ) : (
+        ) : showSource || filePreviewKind(path) === "plain" ? (
           <textarea
             value={content}
             onChange={(e) => {
@@ -106,6 +123,10 @@ export function FilesView({ initialFile }: { initialFile?: string | null }) {
             spellCheck={false}
             className="no-scrollbar flex-1 resize-none bg-transparent p-4 font-mono text-[13px] leading-relaxed focus:outline-none"
           />
+        ) : (
+          <div className="min-h-0 flex-1 overflow-y-auto p-4" data-testid="file-preview-scroll">
+            <FilePreview path={path} content={content} />
+          </div>
         )}
       </div>
     );

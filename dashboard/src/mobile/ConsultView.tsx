@@ -30,6 +30,8 @@ export function ConsultView({
       onSelect={selectThread}
       detail={consult.detail}
       detailLoading={consult.detailLoading}
+      brief={consult.brief}
+      briefLoading={consult.briefLoading}
       messages={consult.messages}
       transcriptLoading={consult.loading || consult.transcriptLoading}
       sending={consult.sending}

@@ -87,6 +87,33 @@ export interface ConsultCaseDetail {
   casePath: string;
 }
 
+/** One advice file, fetched for inline rendering in the case brief. */
+export interface ConsultAdviceFile {
+  name: string;
+  content: string;
+}
+
+/** One row of `sources.jsonl` — the evidence behind a consult brief. */
+export interface ConsultSource {
+  id?: string;
+  title?: string;
+  url?: string;
+  authority?: string;
+  effective?: string;
+  retrieved?: string;
+}
+
+/**
+ * The case brief the Consult tab renders in the thread: the advice documents
+ * plus the evidence list, fetched from the case directory. The thread is the
+ * consult home — Viswa should never have to hunt the Files tab for these.
+ */
+export interface ConsultBrief {
+  advice: ConsultAdviceFile[];
+  sources: ConsultSource[];
+  sourcesRaw: string;
+}
+
 export interface PersonaIdentity {
   name: string;
   class: string;

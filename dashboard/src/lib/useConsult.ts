@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "@/lib/api";
-import { groupConsultThreads, toChatMessages } from "@/lib/consult";
+import {
+  groupConsultThreads,
+  parseConsultSources,
+  toChatMessages,
+} from "@/lib/consult";
 import type { Quote } from "@/lib/quotes";
 import type {
+  ConsultBrief,
   ConsultCaseDetail,
   ConsultThread,
   ConsultThreadGroup,
@@ -21,6 +26,8 @@ export function useConsult(initialKey: string | null = null) {
   const [selectedKey, setSelectedKey] = useState<string | null>(initialKey);
   const [detail, setDetail] = useState<ConsultCaseDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [brief, setBrief] = useState<ConsultBrief | null>(null);
+  const [briefLoading, setBriefLoading] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [transcriptLoading, setTranscriptLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -60,9 +67,49 @@ export function useConsult(initialKey: string | null = null) {
     void loadThreads();
   }, [loadThreads]);
 
+  /**
+   * Fetch the case brief the Consult tab renders in the thread — each advice
+   * document's full text plus the evidence list. The case API returns advice
+   * NAMES only, so the contents come through the workspace file endpoint; the
+   * case directory is already a workspace-relative path. The thread is the
+   * consult home: Viswa should never have to hunt the Files tab for these.
+   */
+  const loadBrief = useCallback(async (caseDetail: ConsultCaseDetail | null) => {
+    if (!caseDetail?.casePath) {
+      setBrief(null);
+      return;
+    }
+    setBriefLoading(true);
+    const base = caseDetail.casePath.replace(/\/+$/, "");
+    try {
+      const advice = await Promise.all(
+        caseDetail.advice.map(async (name) => {
+          try {
+            const file = await api.readFile(`${base}/advice/${name}`);
+            return { name, content: file.content };
+          } catch {
+            return { name, content: "" };
+          }
+        }),
+      );
+      let sourcesRaw = "";
+      try {
+        const file = await api.readFile(`${base}/sources.jsonl`);
+        sourcesRaw = file.content;
+      } catch {
+        sourcesRaw = "";
+      }
+      if (!mounted.current) return;
+      setBrief({ advice, sources: parseConsultSources(sourcesRaw), sourcesRaw });
+    } finally {
+      if (mounted.current) setBriefLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!selectedKey) {
       setDetail(null);
+      setBrief(null);
       setMessages([]);
       return;
     }
@@ -80,11 +127,12 @@ export function useConsult(initialKey: string | null = null) {
       setMessages(toChatMessages(session?.messages ?? []));
       setDetailLoading(false);
       setTranscriptLoading(false);
+      void loadBrief(caseDetail);
     });
     return () => {
       cancelled = true;
     };
-  }, [selectedKey]);
+  }, [selectedKey, loadBrief]);
 
   const selectThread = useCallback((key: string | null) => {
     setSelectedKey(key);
@@ -162,6 +210,9 @@ export function useConsult(initialKey: string | null = null) {
     selectThread,
     detail,
     detailLoading,
+    brief,
+    briefLoading,
+    refreshBrief: () => loadBrief(detail),
     messages,
     transcriptLoading,
     sending,

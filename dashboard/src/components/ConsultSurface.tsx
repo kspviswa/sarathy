@@ -1,16 +1,16 @@
-import { AlertCircle, ArrowLeft, FolderOpen, Loader2, Plus } from "lucide-react";
+import { AlertCircle, ArrowLeft, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { CaseBrief } from "@/components/CaseBrief";
 import { PersonaBadge } from "@/components/PersonaBadge";
 import { Button } from "@/components/ui/button";
 import {
-  consultArtifactCount,
-  consultCaseDirectory,
   consultThreadTitle,
   fallbackPersonaIdentity,
 } from "@/lib/consult";
 import type { Quote } from "@/lib/quotes";
 import type {
+  ConsultBrief,
   ConsultCaseDetail,
   ConsultThreadGroup,
 } from "@/lib/types";
@@ -41,6 +41,8 @@ export function ConsultSurface({
   onSelect,
   detail,
   detailLoading,
+  brief,
+  briefLoading,
   messages,
   transcriptLoading,
   sending,
@@ -57,6 +59,8 @@ export function ConsultSurface({
   onSelect: (key: string | null) => void;
   detail: ConsultCaseDetail | null;
   detailLoading: boolean;
+  brief: ConsultBrief | null;
+  briefLoading: boolean;
   messages: ChatMessage[];
   transcriptLoading: boolean;
   sending: boolean;
@@ -163,53 +167,17 @@ export function ConsultSurface({
     </div>
   );
 
-  const summary = (
-    <div data-testid="consult-case-summary" className="flex flex-col gap-1 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold">{selected ? consultThreadTitle(selected) : "No case selected"}</span>
-        {detail?.case?.status && (
-          <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
-            {detail.case.status}
-          </span>
-        )}
-      </div>
-      <div className="text-xs text-muted-foreground">
-        {detail?.case?.jurisdictions?.length
-          ? detail.case.jurisdictions.join(", ")
-          : detail?.case?.markets?.length
-            ? detail.case.markets.join(", ")
-            : "No jurisdictions"}
-        {detail?.case?.opened ? ` · opened ${detail.case.opened}` : ""}
-        {` · ${consultArtifactCount(detail)} artifacts`}
-      </div>
-      {selected && (
-        <Button
-          variant="ghost"
-          size="sm"
-          data-testid="consult-open-files"
-          className="h-7 w-fit px-2 text-xs"
-          onClick={() => onOpenFiles(consultCaseDirectory(selected))}
-        >
-          <FolderOpen className="size-3.5" />
-          Open case files
-        </Button>
-      )}
-    </div>
-  );
-
   const main = selectedKey ? (
     <div className="flex min-h-0 flex-1 flex-col">
       {isMobile && <div className="border-b px-2 py-1">{back}</div>}
-      <details
-        data-testid="consult-case-details"
-        open={!isMobile}
-        className="border-b px-3 py-2"
-      >
-        <summary className="cursor-pointer text-sm font-medium">
-          Case summary
-        </summary>
-        <div className="pt-2">{detailLoading ? <Loader2 className="size-4 animate-spin" /> : summary}</div>
-      </details>
+      <CaseBrief
+        thread={selected}
+        detail={detail}
+        brief={brief}
+        loading={detailLoading || briefLoading}
+        variant={variant}
+        onOpenFile={onOpenFiles}
+      />
       {renderChat({
         messages,
         streaming: sending,

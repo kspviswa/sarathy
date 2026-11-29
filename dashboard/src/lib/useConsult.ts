@@ -15,8 +15,11 @@ import type {
 } from "@/lib/types";
 import type { ChatMessage } from "@/views/ChatView";
 
-const POLL_INTERVAL_MS = 500;
-const POLL_ATTEMPTS = 40;
+/** The old turn poll is 500 ms / 40 attempts; a consult JOB runs for minutes,
+ *  so completion polling uses a gentler 3 s cadence (≈20 min at 400 attempts)
+ *  and suspends entirely while the tab is hidden (spec 193 §E.16/17). */
+const COMPLETION_POLL_MS = 3000;
+const COMPLETION_POLL_ATTEMPTS = 400;
 
 export function useConsult(initialKey: string | null = null) {
   const [threads, setThreads] = useState<ConsultThread[]>([]);
@@ -33,6 +36,8 @@ export function useConsult(initialKey: string | null = null) {
   const [sending, setSending] = useState(false);
   const mounted = useRef(true);
   const messagesRef = useRef<ChatMessage[]>([]);
+  const selectedKeyRef = useRef<string | null>(initialKey);
+  const briefRef = useRef<ConsultBrief | null>(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -44,6 +49,14 @@ export function useConsult(initialKey: string | null = null) {
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
+
+  useEffect(() => {
+    selectedKeyRef.current = selectedKey;
+  }, [selectedKey]);
+
+  useEffect(() => {
+    briefRef.current = brief;
+  }, [brief]);
 
   const loadThreads = useCallback(async () => {
     setLoading(true);
@@ -69,57 +82,57 @@ export function useConsult(initialKey: string | null = null) {
 
   /**
    * Fetch the case brief the Consult tab renders in the thread — each advice
-   * document's full text plus the evidence list. The case API returns advice
-   * NAMES only, so the contents come through the workspace file endpoint; the
-   * case directory is already a workspace-relative path. The thread is the
-   * consult home: Viswa should never have to hunt the Files tab for these.
+   * document's full text plus the evidence list and the applied `answer.md`.
+   * `silent` keeps the completion poller from flashing a loading state into
+   * the answer the reader is already looking at.
    */
-  const loadBrief = useCallback(async (caseDetail: ConsultCaseDetail | null) => {
-    if (!caseDetail?.casePath) {
-      setBrief(null);
-      return;
-    }
-    setBriefLoading(true);
-    const base = caseDetail.casePath.replace(/\/+$/, "");
-    try {
-      const advice = await Promise.all(
-        caseDetail.advice.map(async (name) => {
-          try {
-            const file = await api.readFile(`${base}/advice/${name}`);
-            return { name, content: file.content };
-          } catch {
-            return { name, content: "" };
-          }
-        }),
-      );
-      let sourcesRaw = "";
-      try {
-        const file = await api.readFile(`${base}/sources.jsonl`);
-        sourcesRaw = file.content;
-      } catch {
-        sourcesRaw = "";
+  const loadBrief = useCallback(
+    async (caseDetail: ConsultCaseDetail | null, silent = false): Promise<ConsultBrief | null> => {
+      if (!caseDetail?.casePath) {
+        setBrief(null);
+        return null;
       }
-      // The applied answer is the case's own summary — the brief already
-      // applied to the personal facts. It is optional: a case that has only
-      // the raw brief still renders, with the latest brief as the answer.
-      let answer = "";
+      if (!silent) setBriefLoading(true);
+      const base = caseDetail.casePath.replace(/\/+$/, "");
       try {
-        const file = await api.readFile(`${base}/answer.md`);
-        answer = file.content;
-      } catch {
-        answer = "";
+        const advice = await Promise.all(
+          caseDetail.advice.map(async (name) => {
+            try {
+              const file = await api.readFile(`${base}/advice/${name}`);
+              return { name, content: file.content };
+            } catch {
+              return { name, content: "" };
+            }
+          }),
+        );
+        let sourcesRaw = "";
+        try {
+          const file = await api.readFile(`${base}/sources.jsonl`);
+          sourcesRaw = file.content;
+        } catch {
+          sourcesRaw = "";
+        }
+        let answer = "";
+        try {
+          const file = await api.readFile(`${base}/answer.md`);
+          answer = file.content;
+        } catch {
+          answer = "";
+        }
+        const next: ConsultBrief = {
+          advice,
+          sources: parseConsultSources(sourcesRaw),
+          sourcesRaw,
+          answer,
+        };
+        if (mounted.current) setBrief(next);
+        return next;
+      } finally {
+        if (!silent && mounted.current) setBriefLoading(false);
       }
-      if (!mounted.current) return;
-      setBrief({
-        advice,
-        sources: parseConsultSources(sourcesRaw),
-        sourcesRaw,
-        answer,
-      });
-    } finally {
-      if (mounted.current) setBriefLoading(false);
-    }
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!selectedKey) {
@@ -149,56 +162,123 @@ export function useConsult(initialKey: string | null = null) {
     };
   }, [selectedKey, loadBrief]);
 
+  /** Re-read the case while its job runs; the answer appears in place when the
+   *  delegated agent files `answer.md` — no reload, no navigation. */
+  useEffect(() => {
+    const job = detail?.job;
+    if (!selectedKey || !job || job.status !== "running" || brief?.answer?.trim()) return;
+    let cancelled = false;
+    const key = selectedKey;
+    const poll = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const fresh = await api.consultCase(key);
+        if (cancelled || !mounted.current) return;
+        setDetail(fresh);
+        await loadBrief(fresh, true);
+      } catch {
+        /* a transient read failure must not stop the poller */
+      }
+    };
+    const timer = window.setInterval(() => void poll(), COMPLETION_POLL_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void poll();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [selectedKey, detail?.job?.id, detail?.job?.status, brief?.answer, loadBrief]);
+
   const selectThread = useCallback((key: string | null) => {
     setSelectedKey(key);
   }, []);
 
+  /** Wait for a NEW answer after a `new_job` follow-up, on the same thread. */
+  const waitForNewAnswer = useCallback(
+    async (key: string, baseline: string): Promise<string | null> => {
+      for (let attempt = 0; attempt < COMPLETION_POLL_ATTEMPTS; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, COMPLETION_POLL_MS));
+        if (!mounted.current || selectedKeyRef.current !== key) return null;
+        if (document.visibilityState !== "visible") continue;
+        try {
+          const fresh = await api.consultCase(key);
+          const next = await loadBrief(fresh, true);
+          if (!mounted.current || selectedKeyRef.current !== key) return null;
+          if (next?.answer?.trim() && next.answer !== baseline) {
+            setDetail(fresh);
+            setBrief(next);
+            return next.answer;
+          }
+        } catch {
+          /* keep polling — the dispatch is still running */
+        }
+      }
+      return null;
+    },
+    [loadBrief],
+  );
+
   const sendFollowUp = useCallback(
     async (
       content: string,
-      media?: string[],
-      replyTo?: string | null,
+      _media?: string[],
+      _replyTo?: string | null,
       _replyToContent?: string,
       quotes?: Quote[],
     ) => {
       if (!selectedKey) return;
       const key = selectedKey;
-      const baseline = messagesRef.current.length;
-      // Show the follow-up immediately — a consult turn can take a while to
-      // start, and a composer that swallows the words until the server answers
-      // reads as a broken thread. The optimistic bubble is replaced by the
-      // server transcript as soon as it contains the message.
       const optimistic: ChatMessage = {
         role: "user",
         content,
         quotes,
         bubbleId: `consult-local-${Date.now()}`,
       };
+      // Show the follow-up immediately; the server files the same question in
+      // the consult transcript (spec 193 §G.25/26).
       setMessages((prev) => [...prev, optimistic]);
       setSending(true);
       try {
-        await api.sendChatFull({
-          content,
-          media,
-          replyTo,
-          quotes,
-          sessionKey: key,
-        });
-        for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt += 1) {
-          await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-          if (!mounted.current || selectedKey !== key) return;
-          try {
-            const session = await api.session(key);
-            if (!mounted.current || selectedKey !== key) return;
-            const next = toChatMessages(session.messages ?? []);
-            // Until the server transcript carries the follow-up, keep the
-            // optimistic bubble so the thread never blinks empty.
-            if (next.length >= baseline + 1) setMessages(next);
-            if (next.length > baseline && (!session.turn || !session.turn.active)) {
-              break;
-            }
-          } catch {
-            break;
+        const result = await api.consultFollowup({ key, question: content });
+        if (!mounted.current || selectedKeyRef.current !== key) return;
+        if (result.mode === "inline") {
+          setMessages((prev) => [
+            ...prev.filter((message) => message !== optimistic),
+            optimistic,
+            {
+              role: "assistant",
+              content: result.answer,
+              bubbleId: `consult-inline-${Date.now()}`,
+            },
+          ]);
+          const fresh = await api.consultCase(key).catch(() => null);
+          if (mounted.current && fresh && selectedKeyRef.current === key) {
+            setDetail(fresh);
+            void loadBrief(fresh, true);
+          }
+        } else {
+          setMessages((prev) => [
+            ...prev.filter((message) => message !== optimistic),
+            optimistic,
+            {
+              role: "assistant",
+              content: `New consult job #${result.jobId} running. [Open job](#/jobs/${result.jobId})`,
+              bubbleId: `consult-running-${Date.now()}`,
+            },
+          ]);
+          const answer = await waitForNewAnswer(key, briefRef.current?.answer ?? "");
+          if (answer && mounted.current && selectedKeyRef.current === key) {
+            setMessages((prev) => [
+              ...prev,
+              {
+                role: "assistant",
+                content: answer,
+                bubbleId: `consult-job-answer-${Date.now()}`,
+              },
+            ]);
           }
         }
         await loadThreads();
@@ -206,14 +286,14 @@ export function useConsult(initialKey: string | null = null) {
         // The send failed — drop the optimistic bubble so the thread tells the
         // truth, and let the caller surface the error.
         if (mounted.current) {
-          setMessages((prev) => prev.filter((m) => m !== optimistic));
+          setMessages((prev) => prev.filter((message) => message !== optimistic));
         }
         throw err;
       } finally {
         if (mounted.current) setSending(false);
       }
     },
-    [loadThreads, selectedKey],
+    [loadThreads, loadBrief, selectedKey, waitForNewAnswer],
   );
 
   const stop = useCallback(async () => {

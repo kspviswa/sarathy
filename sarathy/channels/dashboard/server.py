@@ -370,6 +370,119 @@ def _parse_consult_case(path: Path) -> dict | None:
     return case or None
 
 
+def _parse_consult_question(path: Path) -> str | None:
+    """The question under `## The question`, verbatim (spec 193 §D)."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    match = re.search(r"^##\s+The question\s*\n(.*?)(?=^##\s|\Z)", text, re.M | re.S)
+    if match is None:
+        return None
+    question = match.group(1).strip()
+    return question or None
+
+
+def _parse_consult_timeline_job(path: Path) -> int | None:
+    """Most recent job id in the case's Timeline table (spec 193 §D).
+
+    A follow-up job appends another row, so the LAST numeric value in the Job
+    column wins. A malformed table is not an error — the intro renders "—".
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    section = re.search(r"^##\s+Timeline\s*\n(.*?)(?=^##\s|\Z)", text, re.M | re.S)
+    if section is None:
+        return None
+    found: int | None = None
+    for line in section.group(1).splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        if len(cells) < 3:
+            continue
+        match = re.fullmatch(r"#?(\d+)", cells[2].strip("[]() "))
+        if match:
+            found = int(match.group(1))
+    return found
+
+
+def _yaml_scalar(raw: str) -> str | None:
+    """A single scalar from a manifest line — inline comments removed."""
+    value = raw.strip()
+    if not value:
+        return None
+    quote = value[0] if value[0] in "\"'" else None
+    if quote:
+        end = value.find(quote, 1)
+        return value[1:end] if end > 0 else None
+    value = re.split(r"\s+#", value, maxsplit=1)[0].strip()
+    return value or None
+
+
+def _parse_answer_artifacts(path: Path) -> list[dict]:
+    """Parse the `artifacts` manifest from answer.md YAML front-matter.
+
+    Absent or malformed front-matter returns [] — the Artifacts button simply
+    does not render (spec 193 §F.20).
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    match = re.match(r"\A---\s*\n(.*?)\n---", text, re.S)
+    if match is None:
+        return []
+    lines = match.group(1).splitlines()
+    start = next(
+        (i for i, line in enumerate(lines) if line.strip().startswith("artifacts:")),
+        None,
+    )
+    if start is None:
+        return []
+    header = lines[start].split(":", 1)[1].strip()
+    if header in ("[]", "null", "~"):
+        return []
+    artifacts: list[dict] = []
+    current: dict | None = None
+    for line in lines[start + 1 :]:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if not line[0].isspace():
+            break
+        if stripped.startswith("- "):
+            if current:
+                artifacts.append(current)
+            current = {}
+            first = stripped[2:].strip()
+            if ":" in first:
+                key, _, raw = first.partition(":")
+                value = _yaml_scalar(raw)
+                if value is not None:
+                    current[key.strip()] = value
+            continue
+        if current is not None and ":" in stripped:
+            key, _, raw = stripped.partition(":")
+            value = _yaml_scalar(raw)
+            if value is not None:
+                current[key.strip()] = value
+    if current:
+        artifacts.append(current)
+    return [
+        {
+            "kind": str(item.get("kind", "")),
+            "label": str(item.get("label", "")),
+            "path": str(item.get("path", "")),
+        }
+        for item in artifacts
+        if item.get("kind") and item.get("path")
+    ]
+
+
 def _persona_slug_ok(slug: str) -> bool:
     return bool(slug) and slug not in {".", ".."} and bool(_CONSULT_SEGMENT_RE.fullmatch(slug))
 
@@ -1439,6 +1552,8 @@ class DashboardChannel(BaseChannel):
         app.router.add_get("/api/personas", self._api_personas)
         app.router.add_get("/api/consult/threads", self._api_consult_threads)
         app.router.add_get("/api/consult/case", self._api_consult_case)
+        app.router.add_post("/api/consult/create", self._api_consult_create)
+        app.router.add_post("/api/consult/followup", self._api_consult_followup)
         app.router.add_get("/api/sessions/archive", self._api_sessions_archive)
         app.router.add_get("/api/session", self._api_session_messages)
         app.router.add_get("/api/session/archive", self._api_session_archive)
@@ -3127,7 +3242,12 @@ class DashboardChannel(BaseChannel):
         except ValueError:
             return web.json_response({"error": "invalid consult key"}, status=400)
 
-        case = _parse_consult_case(case_dir / "case.md")
+        case_path_file = case_dir / "case.md"
+        case = _parse_consult_case(case_path_file)
+        if case is not None:
+            question = _parse_consult_question(case_path_file)
+            if question:
+                case["question"] = question
         advice: list[str] = []
         advice_dir = case_dir / "advice"
         try:
@@ -3152,14 +3272,178 @@ class DashboardChannel(BaseChannel):
             case_path = str(case_dir.relative_to(workspace))
         except ValueError:
             case_path = str(case_dir)
+
+        job: dict | None = None
+        job_id = _parse_consult_timeline_job(case_path_file)
+        if job_id is not None:
+            conn = self._open_jobs_db(self._jobs_db_path())
+            if conn is not None:
+                try:
+                    row = conn.execute(
+                        "SELECT id, status, title, created_at, updated_at FROM jobs WHERE id=?",
+                        (job_id,),
+                    ).fetchone()
+                    if row is not None:
+                        job = {
+                            "id": row["id"],
+                            "status": row["status"],
+                            "title": row["title"],
+                            "created_at": row["created_at"],
+                            "updated_at": row["updated_at"],
+                        }
+                except Exception as exc:
+                    logger.warning("Could not read consult job {}: {}", job_id, exc)
+                finally:
+                    conn.close()
+
         return web.json_response(
             {
                 "case": case,
                 "advice": advice,
                 "sourcesCount": sources_count,
                 "casePath": case_path,
+                "job": job,
+                "artifacts": _parse_answer_artifacts(case_dir / "answer.md"),
             }
         )
+
+    def _consult_workspace(self) -> Path:
+        return self._consult_personas_root().resolve().parent
+
+    async def _run_consult_script(self, name: str, *args: str) -> tuple[dict | None, str | None]:
+        """Run a workspace consult helper off-loop and decode its JSON stdout."""
+        workspace = self._consult_workspace()
+        script = workspace / "scripts" / name
+        if not script.is_file():
+            return None, f"missing workspace script: {name}"
+        try:
+            process = await asyncio.create_subprocess_exec(
+                sys.executable,
+                str(script),
+                *args,
+                "--json",
+                cwd=str(workspace),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, stderr = await process.communicate()
+        except OSError as exc:
+            return None, f"could not run {name}: {exc}"
+        if process.returncode != 0:
+            detail = stderr.decode("utf-8", errors="replace").strip()
+            return None, detail or f"{name} exited with {process.returncode}"
+        try:
+            payload = json.loads(stdout.decode("utf-8", errors="replace"))
+        except (ValueError, TypeError):
+            return None, f"{name} did not return valid JSON"
+        if not isinstance(payload, dict):
+            return None, f"{name} returned a non-object JSON payload"
+        return payload, None
+
+    def _append_consult_turn(self, key: str, question: str, answer: str) -> None:
+        """Append a consult turn through SessionManager — never by hand-writing
+        sessions/*.jsonl (spec 193 §G.26)."""
+        if not self.session_manager:
+            return
+        session = self.session_manager.get_or_create(key)
+        session.add_message("user", question)
+        session.add_message("assistant", answer)
+        self.session_manager.save(session)
+
+    async def _api_consult_create(self, request: web.Request) -> web.Response:
+        """POST /api/consult/create — open a case and dispatch its job in-tab."""
+        if not self.session_manager:
+            return web.json_response({"error": "sessions unavailable"}, status=503)
+        try:
+            body = await request.json()
+        except (ValueError, TypeError):
+            return web.json_response({"error": "invalid JSON body"}, status=400)
+        persona = str(body.get("persona") or "").strip()
+        question = str(body.get("question") or "").strip()
+        jurisdictions = body.get("jurisdictions") or ["CA", "IN"]
+        root = self._consult_personas_root().resolve()
+        persona_dir = _persona_dir(root, persona)
+        if (
+            not persona
+            or persona.startswith("_")
+            or persona == "active"
+            or persona_dir is None
+            or not persona_dir.is_dir()
+            or (persona_dir / "PERSONA.md").is_file() is False
+        ):
+            return web.json_response({"error": "invalid persona slug"}, status=400)
+        if not question:
+            return web.json_response({"error": "question is required"}, status=400)
+        if not isinstance(jurisdictions, list) or not all(
+            isinstance(item, str) and item.strip() for item in jurisdictions
+        ):
+            return web.json_response({"error": "jurisdictions must be a list of codes"}, status=400)
+
+        payload, failure = await self._run_consult_script(
+            "consult_create.py",
+            "--persona",
+            persona,
+            "--question",
+            question,
+            "--jurisdictions",
+            ",".join(item.strip() for item in jurisdictions),
+        )
+        if failure or payload is None:
+            return web.json_response({"error": failure or "could not create consult"}, status=400)
+        key = str(payload.get("key") or "")
+        if not key:
+            return web.json_response({"error": "consult script returned no key"}, status=400)
+        try:
+            self._append_consult_turn(
+                key,
+                question,
+                f"Consult dispatched — job #{payload.get('jobId')}. "
+                f"Case: {payload.get('casePath')}.",
+            )
+        except Exception as exc:
+            logger.warning("Could not seed consult session {}: {}", key, exc)
+        return web.json_response(payload)
+
+    async def _api_consult_followup(self, request: web.Request) -> web.Response:
+        """POST /api/consult/followup — triage a follow-up on the same case."""
+        if not self.session_manager:
+            return web.json_response({"error": "sessions unavailable"}, status=503)
+        try:
+            body = await request.json()
+        except (ValueError, TypeError):
+            return web.json_response({"error": "invalid JSON body"}, status=400)
+        key = str(body.get("key") or "").strip()
+        question = str(body.get("question") or "").strip()
+        if _consult_key_parts(key) is None:
+            return web.json_response({"error": "invalid consult key"}, status=400)
+        if not question:
+            return web.json_response({"error": "question is required"}, status=400)
+
+        payload, failure = await self._run_consult_script(
+            "consult_followup.py", "--case", key, "--question", question
+        )
+        if failure or payload is None:
+            return web.json_response({"error": failure or "could not triage follow-up"}, status=400)
+        mode = payload.get("mode")
+        if mode == "inline":
+            answer = str(payload.get("answer") or "").strip()
+            if answer:
+                try:
+                    self._append_consult_turn(key, question, answer)
+                except Exception as exc:
+                    logger.warning("Could not append inline follow-up to {}: {}", key, exc)
+        elif mode == "new_job":
+            try:
+                self._append_consult_turn(
+                    key,
+                    question,
+                    f"New consult job #{payload.get('jobId')} running.",
+                )
+            except Exception as exc:
+                logger.warning("Could not append follow-up dispatch to {}: {}", key, exc)
+        else:
+            return web.json_response({"error": "consult script returned an unknown mode"}, status=400)
+        return web.json_response(payload)
 
     async def _api_sessions_archive(self, request: web.Request) -> web.Response:
         """GET /api/sessions/archive — the archive browser's list.
@@ -3540,7 +3824,7 @@ class DashboardChannel(BaseChannel):
 
     def _open_jobs_db(self, path: Path):
         """Open the jobs database in read-only mode.
-        
+
         Returns None if the database doesn't exist.
         """
         if not path.exists():
@@ -3559,7 +3843,7 @@ class DashboardChannel(BaseChannel):
 
         try:
             cursor = conn.execute("""
-                SELECT 
+                SELECT
                     j.id, j.kind, j.title, j.status, j.repo, j.model,
                     j.spec_path, j.result_path, j.meta,
                     j.created_at, j.updated_at, j.closed_at,

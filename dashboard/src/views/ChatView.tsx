@@ -14,6 +14,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
   type RefObject,
 } from "react";
 import ReactMarkdown from "react-markdown";
@@ -290,6 +291,7 @@ export function ChatView({
   messagesRef,
   followUpSeed = null,
   onFollowUpSeedConsumed,
+  leading = null,
 }: {
   messages: ChatMessage[];
   streaming: boolean;
@@ -318,6 +320,12 @@ export function ChatView({
   followUpSeed?: { text: string; nonce: number; draft?: string } | null;
   /** Called once a `followUpSeed` has been applied, so the owner can clear it. */
   onFollowUpSeedConsumed?: () => void;
+  /**
+   * Turn zero rendered INSIDE this transcript's single scroll container, above
+   * the first message and in the same padded column (spec 193 §A). The Consult
+   * tab passes its intro + answer here; no sibling pane, no second scrollbar.
+   */
+  leading?: ReactNode | null;
 }) {
   const [input, setInput] = useState("");
   const [composerPreview, setComposerPreview] = useState(false);
@@ -1005,7 +1013,8 @@ export function ChatView({
             className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4"
             data-testid="message-list"
           >
-            {messages.length === 0 ? (
+            {leading}
+            {messages.length === 0 && !leading ? (
               loading ? (
                 <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
                   <Loader2 className="size-4 animate-spin" />

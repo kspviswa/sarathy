@@ -2,16 +2,13 @@ import { useEffect } from "react";
 
 import { ConsultSurface } from "@/components/ConsultSurface";
 import { useConsult } from "@/lib/useConsult";
-import type { ConsultThread } from "@/lib/types";
 import { ChatView } from "@/views/ChatView";
 
 export function ConsultView({
   initialThreadKey = null,
-  onNewConsult,
   onOpenFiles,
 }: {
   initialThreadKey?: string | null;
-  onNewConsult: (thread: ConsultThread | null) => void;
   onOpenFiles: (path: string) => void;
 }) {
   const consult = useConsult(initialThreadKey);
@@ -38,7 +35,7 @@ export function ConsultView({
       onSend={consult.sendFollowUp}
       onStop={consult.stop}
       onOpenFiles={onOpenFiles}
-      onNewConsult={() => onNewConsult(consult.selectedThread)}
+      refreshThreads={consult.refresh}
       renderChat={(props) => (
         <ChatView
           messages={props.messages}
@@ -49,6 +46,7 @@ export function ConsultView({
           onNewChat={props.onNewConsult}
           onOpenFile={props.onOpenFile}
           sessionKey={consult.selectedKey ?? undefined}
+          leading={props.leading}
         />
       )}
     />

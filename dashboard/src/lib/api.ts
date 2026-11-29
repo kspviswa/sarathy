@@ -207,6 +207,28 @@ export const api = {
   consultCase: (key: string) =>
     request<ConsultCaseDetail>(`/api/consult/case?key=${encodeURIComponent(key)}`),
 
+  /** Open a case and dispatch its consult job — all from inside the tab. */
+  consultCreate: (data: { persona: string; question: string; jurisdictions: string[] }) =>
+    request<{
+      key: string;
+      caseId: string;
+      jobId: number;
+      casePath: string;
+    }>("/api/consult/create", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  /** Triage a follow-up: inline answer, or a new job on the same case. */
+  consultFollowup: (data: { key: string; question: string }) =>
+    request<
+      | { mode: "inline"; answer: string; path: string }
+      | { mode: "new_job"; jobId: number; key: string }
+    >("/api/consult/followup", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
   /**
    * ARCHIVED sessions, newest first — what the Sessions tab browses (job 132
    * §A). `/api/sessions` stays the LIVE-chat resolution path, so it is not

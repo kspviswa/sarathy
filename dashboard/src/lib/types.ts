@@ -59,8 +59,26 @@ export interface ConsultCaseMeta {
   title?: string;
   status?: string | null;
   opened?: string | null;
+  /** The question from `case.md`, verbatim (spec 193 §D). */
+  question?: string | null;
   jurisdictions?: string[] | null;
   markets?: string[] | null;
+}
+
+/** The job row parsed from a consult case's timeline table (spec 193 §D). */
+export interface ConsultJobRow {
+  id: number;
+  status: string;
+  title?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+/** One entry of the `answer.md` front-matter artifact manifest (spec 193 §F). */
+export interface ConsultArtifact {
+  kind: "agent" | "synthesized" | "sources" | string;
+  label: string;
+  path: string;
 }
 
 export interface ConsultThread {
@@ -85,6 +103,10 @@ export interface ConsultCaseDetail {
   advice: string[];
   sourcesCount: number;
   casePath: string;
+  /** Most recent job in the case timeline, with its live row from jobs.db. */
+  job?: ConsultJobRow | null;
+  /** Artifact manifest from `answer.md` front-matter; empty when absent/malformed. */
+  artifacts?: ConsultArtifact[];
 }
 
 /** One advice file, fetched for inline rendering in the case brief. */

@@ -1,7 +1,9 @@
 import { AlertCircle, ArrowLeft, Plus } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { ConsultAnswer } from "@/components/ConsultAnswer";
+import { ConsultIntro } from "@/components/ConsultIntro";
+import { ConsultWizard } from "@/components/ConsultWizard";
 import { PersonaBadge } from "@/components/PersonaBadge";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,6 +33,7 @@ export interface ConsultChatProps {
   onStop: () => Promise<void>;
   onNewConsult: () => void;
   onOpenFile: (path: string) => void;
+  leading: ReactNode | null;
 }
 
 export function ConsultSurface({
@@ -49,7 +52,7 @@ export function ConsultSurface({
   onSend,
   onStop,
   onOpenFiles,
-  onNewConsult,
+  refreshThreads,
   renderChat,
 }: {
   variant: "desktop" | "mobile";
@@ -67,10 +70,14 @@ export function ConsultSurface({
   onSend: ConsultChatProps["onSend"];
   onStop: () => Promise<void>;
   onOpenFiles: (path: string) => void;
-  onNewConsult: () => void;
+  /** Refresh the thread list after a dispatch, before selecting the new case. */
+  refreshThreads: () => Promise<void>;
   renderChat: (props: ConsultChatProps) => ReactNode;
 }) {
   const isMobile = variant === "mobile";
+  // "New consult" is local to this tab (spec 193 §B.7). It must never bubble to
+  // an app shell that switches sections.
+  const [wizardOpen, setWizardOpen] = useState(false);
   const selected = groups
     .flatMap((group) => group.threads)
     .find((thread) => thread.key === selectedKey) ?? null;
@@ -93,7 +100,7 @@ export function ConsultSurface({
       variant="outline"
       size="sm"
       data-testid="consult-new"
-      onClick={onNewConsult}
+      onClick={() => setWizardOpen(true)}
       className="shrink-0"
     >
       <Plus className="size-4" />
@@ -167,47 +174,38 @@ export function ConsultSurface({
     </div>
   );
 
-  const answer = (
-    <ConsultAnswer
-      thread={selected}
-      detail={detail}
-      brief={brief}
-      loading={detailLoading || briefLoading}
-      onOpenFile={onOpenFiles}
-      defaultCollapsed={isMobile}
-    />
-  );
+  // Turn zero lives INSIDE ChatView's scroll container (spec 193 §A): one
+  // scrollbar, intro then answer, then the follow-up messages. A case with no
+  // answer.md yet shows only the intro; completion fills the answer in place.
+  const hasAnswer = Boolean(brief?.answer?.trim());
+  const leading = selectedKey ? (
+    <div className="flex w-full min-w-0 flex-col gap-3 pb-1">
+      <ConsultIntro thread={selected} detail={detail} hasAnswer={hasAnswer} />
+      {hasAnswer ? (
+        <ConsultAnswer
+          thread={selected}
+          detail={detail}
+          brief={brief}
+          loading={detailLoading || briefLoading}
+          onOpenFile={onOpenFiles}
+        />
+      ) : null}
+    </div>
+  ) : null;
 
   const main = selectedKey ? (
     <div className="flex min-h-0 flex-1 flex-col">
       {isMobile && <div className="border-b px-2 py-1">{back}</div>}
-      {/*
-        The answer owns its own bounded, scrollable pane ABOVE the transcript.
-        It must never be a child of the chat's scroll area: a 2,000px answer
-        inside the transcript pushed the conversation up and the auto-scroll
-        pinned to the answer's tail, so a follow-up the user just typed landed
-        above the fold and looked unsent (Viswa, 2026-11-29).
-      */}
-      <div
-        data-testid="consult-answer-pane"
-        className={cn(
-          "shrink-0 overflow-y-auto border-b",
-          isMobile ? "max-h-[34vh]" : "max-h-[38vh]",
-        )}
-      >
-        {answer}
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col">
-        {renderChat({
-          messages,
-          streaming: sending,
-          loading: transcriptLoading,
-          onSend,
-          onStop,
-          onNewConsult,
-          onOpenFile: onOpenFiles,
-        })}
-      </div>
+      {renderChat({
+        messages,
+        streaming: sending,
+        loading: transcriptLoading,
+        onSend,
+        onStop,
+        onNewConsult: () => setWizardOpen(true),
+        onOpenFile: onOpenFiles,
+        leading,
+      })}
     </div>
   ) : (
     <div data-testid="consult-thread-placeholder" className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
@@ -225,10 +223,9 @@ export function ConsultSurface({
         isMobile
           ? cn(
               "h-full flex-col",
-              // With a case open the answer pane and the transcript each own
-              // their scroll; the shell must NOT scroll as a whole or the
-              // composer ends up thousands of pixels below the fold. Only the
-              // thread list scrolls as a page.
+              // With a case open the transcript is the ONE scroll container;
+              // the shell must NOT also scroll or the composer ends up below
+              // the fold. Only the thread list scrolls as a page.
               selectedKey ? "overflow-hidden" : "overflow-y-auto",
             )
           : "h-full flex-row",
@@ -255,6 +252,13 @@ export function ConsultSurface({
         {isMobile && <div className="border-b px-2 py-1">{newConsult}</div>}
         {main}
       </div>
+      <ConsultWizard
+        open={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        onCreated={(key) => {
+          void refreshThreads().then(() => onSelect(key));
+        }}
+      />
     </div>
   );
 }

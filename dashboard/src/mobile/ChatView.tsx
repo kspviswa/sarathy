@@ -15,6 +15,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -97,6 +98,7 @@ export function ChatView({
   onFollowUpSeedConsumed,
   onOpenSessions,
   onBrowseFiles,
+  leading = null,
 }: {
   messages: ChatMessage[];
   streaming: boolean;
@@ -123,6 +125,12 @@ export function ChatView({
   onOpenSessions?: () => void;
   /** Switch to the Files tab (spec §A). */
   onBrowseFiles?: () => void;
+  /**
+   * Turn zero inside the ONE transcript scroll container, above the first
+   * message and inside the same padded column (spec 193 §A). Shared with the
+   * desktop shell through ConsultSurface — never a second mobile scroll pane.
+   */
+  leading?: ReactNode | null;
 }) {
   const [input, setInput] = useState("");
   const [composerPreview, setComposerPreview] = useState(false);
@@ -455,26 +463,27 @@ export function ChatView({
           onScroll={onScroll}
           className="no-scrollbar flex-1 overflow-y-auto px-3 pb-3"
         >
-          {messages.length === 0 ? (
-            loading ? (
-              <div className="flex items-center justify-center gap-2 py-20 text-sm text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" />
-                Loading…
-              </div>
-            ) : (
-              <div className="flex flex-col items-center gap-3 py-20 text-center">
-                <Logo size={64} />
-                <p className="text-muted-foreground">
-                  Say hello to Sarathy anywhere.
-                </p>
-              </div>
-            )
-          ) : null}
           <div
             ref={messageListRef}
             className="flex w-full flex-col gap-3"
             data-testid="mobile-message-list"
           >
+            {leading}
+            {messages.length === 0 && !leading ? (
+              loading ? (
+                <div className="flex items-center justify-center gap-2 py-20 text-sm text-muted-foreground">
+                  <Loader2 className="size-4 animate-spin" />
+                  Loading…
+                </div>
+              ) : (
+                <div className="flex flex-col items-center gap-3 py-20 text-center">
+                  <Logo size={64} />
+                  <p className="text-muted-foreground">
+                    Say hello to Sarathy anywhere.
+                  </p>
+                </div>
+              )
+            ) : null}
             {messages.map((m, i) => (
               <MobileMessage
                 key={m.bubbleId ?? m.turnId ?? m.messageId ?? i}

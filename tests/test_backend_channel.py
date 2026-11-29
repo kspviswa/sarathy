@@ -13,7 +13,7 @@ import pytest
 
 from sarathy.bus.events import OutboundMessage
 from sarathy.bus.queue import MessageBus
-from sarathy.channels.backend import BackendChannel
+from sarathy.channels.backend import BackendChannel, envelope_to_inbound, normalize_envelope
 from sarathy.config.schema import BackendConfig, Config
 
 
@@ -587,3 +587,96 @@ def test_send_does_not_escalate_progress_chatter(tmp_path):
     assert out.chat_id == "5878545507"
     assert "root-caused and relaunched" in out.content
     assert extra is None
+
+
+def test_http_consult_source_session_id_wins():
+    envelope, error = normalize_envelope(
+        {
+            "event_type": "job.completed",
+            "source": "jobctl",
+            "job_id": "42",
+            "source_session_id": "consult:cross-border-tax/2027-departure",
+            "escalate_to": [
+                "consult:cross-border-tax/other",
+                "telegram:5878545507",
+                "dashboard:console",
+            ],
+        }
+    )
+    assert error is None
+    msg = envelope_to_inbound(envelope)
+    assert msg.session_key_override == "consult:cross-border-tax/2027-departure"
+    assert msg.metadata["source_session_id"] == "consult:cross-border-tax/2027-departure"
+
+
+def test_http_consult_from_escalate_to():
+    envelope, error = normalize_envelope(
+        {
+            "event_type": "job.completed",
+            "source": "jobctl",
+            "job_id": "42",
+            "source_session_id": "cross-border-tax/2027-departure",
+            "escalate_to": [
+                "telegram:5878545507",
+                {"channel": "consult", "chat_id": "cross-border-tax/2027-departure"},
+                "dashboard:console",
+            ],
+        }
+    )
+    assert error is None
+    msg = envelope_to_inbound(envelope)
+    assert msg.session_key_override == "consult:cross-border-tax/2027-departure"
+
+
+def test_http_non_consult_keeps_isolated_backend_session():
+    envelope, error = normalize_envelope(
+        {
+            "event_type": "job.completed",
+            "source": "jobctl",
+            "job_id": "42",
+            "source_session_id": "telegram:5878545507",
+            "escalate_to": "telegram:5878545507",
+        }
+    )
+    assert error is None
+    msg = envelope_to_inbound(envelope)
+    assert msg.session_key_override == "backend:42"
+
+
+def test_tailer_consult_from_escalate_to(tmp_path):
+    ch = _make_channel(tmp_path, tail_event_types=["completed"])
+    event = {
+        "id": 1,
+        "job_id": "7",
+        "event_type": "completed",
+        "level": "info",
+        "message": "done",
+        "ts": "2026-11-29T02:00:00Z",
+        "payload": {
+            "source_session_id": "cross-border-tax/2027-departure",
+            "escalate_to": [
+                "consult:cross-border-tax/2027-departure",
+                "telegram:5878545507",
+                "dashboard:console",
+            ],
+        },
+    }
+    msg = ch._tail_event_to_inbound(event)
+    assert msg is not None
+    assert msg.session_key_override == "consult:cross-border-tax/2027-departure"
+
+
+def test_tailer_non_consult_keeps_isolated_backend_session(tmp_path):
+    ch = _make_channel(tmp_path, tail_event_types=["completed"])
+    event = {
+        "id": 1,
+        "job_id": "7",
+        "event_type": "completed",
+        "level": "info",
+        "message": "done",
+        "ts": "2026-11-29T02:00:00Z",
+        "payload": {"source_session_id": "telegram:5878545507"},
+    }
+    msg = ch._tail_event_to_inbound(event)
+    assert msg is not None
+    assert msg.session_key_override == "backend:job-7"

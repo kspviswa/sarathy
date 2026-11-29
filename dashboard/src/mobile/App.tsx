@@ -19,11 +19,13 @@ import { toast } from "sonner";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Logo } from "@/components/logo";
 import { NotificationControls } from "@/components/NotificationControls";
+import { PersonaPicker } from "@/components/PersonaPicker";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { api, AuthError, clearToken, getToken } from "@/lib/api";
-import type { ConsultThread } from "@/lib/types";
+import type { ConsultThread, FollowUpSeed, PersonaSummary } from "@/lib/types";
 import { setActiveAskThreadId, subscribeAskHistoryRequest } from "@/lib/ask";
+import { consultSeedPrompt } from "@/lib/consult";
 import { toSection } from "@/lib/navigation";
 import { attemptVoiceAwareNav, type VoiceNavPhase } from "@/lib/voice/tabLock";
 import type { Quote } from "@/lib/quotes";
@@ -40,6 +42,7 @@ import {
 } from "@/lib/turn";
 import { useNotificationPref } from "@/lib/useNotificationPref";
 import { useNotifications, type AppNotification } from "@/lib/useNotifications";
+import { usePersonaPicker } from "@/lib/usePersonaPicker";
 import { DashboardSocket } from "@/lib/ws";
 import type { ChatMessage as ChatMessageT } from "@/views/ChatView";
 import { PairView } from "@/views/PairView";
@@ -97,7 +100,7 @@ function MobileAppInner() {
   const [navShake, setNavShake] = useState(false);
   const [unread, setUnread] = useState<Partial<Record<Tab, number>>>({});
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [followUpSeed, setFollowUpSeed] = useState<{ text: string; nonce: number } | null>(null);
+  const [followUpSeed, setFollowUpSeed] = useState<FollowUpSeed | null>(null);
   const [commands, setCommands] = useState<SlashCommand[]>([]);
   const [socket, setSocket] = useState<DashboardSocket | null>(null);
   const socketRef = useRef<DashboardSocket | null>(null);
@@ -467,16 +470,19 @@ function MobileAppInner() {
     setSessionsOpen(false);
   }, []);
 
-  const handleNewConsult = useCallback(
-    (thread: ConsultThread | null) => {
-      const topic = thread?.case?.title || thread?.topic || thread?.case_id;
-      const text = topic
-        ? `Start a new consult for ${topic} (${thread?.persona ?? "consult"}): what should I ask next?`
-        : "Start a new consult for a cross-border tax case: what should I ask next?";
-      setFollowUpSeed({ text, nonce: Date.now() });
+  const handlePersonaChosen = useCallback(
+    (persona: PersonaSummary) => {
+      const text = consultSeedPrompt(persona);
+      setFollowUpSeed({ text, nonce: Date.now(), draft: text });
       setTabAllowed("chat");
     },
     [setTabAllowed],
+  );
+  const personaPicker = usePersonaPicker(handlePersonaChosen);
+
+  const handleNewConsult = useCallback(
+    (_thread: ConsultThread | null) => personaPicker.openPicker(),
+    [personaPicker.openPicker],
   );
 
   const handleNewChat = useCallback(async () => {
@@ -798,6 +804,15 @@ function MobileAppInner() {
           setTab("chat");
           void handleSend(command);
         }}
+      />
+      <PersonaPicker
+        variant="mobile"
+        open={personaPicker.open}
+        personas={personaPicker.personas}
+        loading={personaPicker.loading}
+        error={personaPicker.error}
+        onChoose={personaPicker.choose}
+        onClose={personaPicker.closePicker}
       />
     </div>
   );

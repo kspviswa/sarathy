@@ -315,7 +315,7 @@ export function ChatView({
    * "Reply" action (spec 126 §D). Carries a nonce so replying to the SAME
    * notification twice re-seeds instead of being swallowed as a no-op change.
    */
-  followUpSeed?: { text: string; nonce: number } | null;
+  followUpSeed?: { text: string; nonce: number; draft?: string } | null;
   /** Called once a `followUpSeed` has been applied, so the owner can clear it. */
   onFollowUpSeedConsumed?: () => void;
 }) {
@@ -651,10 +651,10 @@ export function ChatView({
         source_role: "assistant",
       }),
     );
-    setInput((prev) => prev.trim() || "Replying to this notification — ");
+    setInput((prev) => prev.trim() || followUpSeed.draft || "Replying to this notification — ");
     textareaRef.current?.focus();
     onFollowUpSeedConsumed?.();
-  }, [followUpSeed?.nonce, followUpSeed?.text, onFollowUpSeedConsumed]);
+  }, [followUpSeed?.nonce, followUpSeed?.text, followUpSeed?.draft, onFollowUpSeedConsumed]);
 
   const showSlashMenu =
     /^\/[^\s]*$/.test(input.trim()) && input.trimStart().startsWith("/");

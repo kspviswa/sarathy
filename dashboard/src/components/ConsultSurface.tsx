@@ -1,11 +1,13 @@
 import { AlertCircle, ArrowLeft, FolderOpen, Loader2, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { PersonaBadge } from "@/components/PersonaBadge";
 import { Button } from "@/components/ui/button";
 import {
   consultArtifactCount,
   consultCaseDirectory,
   consultThreadTitle,
+  fallbackPersonaIdentity,
 } from "@/lib/consult";
 import type { Quote } from "@/lib/quotes";
 import type {
@@ -109,40 +111,55 @@ export function ConsultSurface({
     </div>
   ) : (
     <div data-testid="consult-thread-list" className="flex flex-col gap-3 p-2">
-      {groups.map((group) => (
-        <section key={group.persona} data-testid="consult-thread-group">
-          {isMobile ? (
-            <div className="sticky top-0 z-10 bg-background/95 px-2 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground backdrop-blur">
-              {group.persona}
+      {groups.map((group) => {
+        const persona = group.personaMeta ?? fallbackPersonaIdentity(group.persona);
+        const header = (
+          <PersonaBadge
+            persona={persona}
+            variant="header"
+            caseCount={group.threads.length}
+            testId="consult-persona-header"
+          />
+        );
+        return (
+          <section key={group.persona} data-testid="consult-thread-group">
+            <div
+              className={cn(
+                "min-w-0 px-2 py-1.5",
+                isMobile && "sticky top-0 z-10 bg-background/95 backdrop-blur",
+              )}
+            >
+              {header}
             </div>
-          ) : (
-            <div className="px-2 pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {group.persona}
+            <div className="flex flex-col gap-1">
+              {group.threads.map((thread) => (
+                <button
+                  key={thread.key}
+                  data-testid="consult-thread"
+                  data-key={thread.key}
+                  onClick={() => onSelect(thread.key)}
+                  className={cn(
+                    "flex w-full min-w-0 flex-col gap-1 rounded-lg px-2 py-2 text-left transition-colors hover:bg-accent",
+                    thread.key === selectedKey && "bg-accent text-accent-foreground",
+                  )}
+                >
+                  <span className="truncate text-sm font-medium">
+                    {consultThreadTitle(thread)}
+                  </span>
+                  <PersonaBadge
+                    persona={persona}
+                    variant="chip"
+                    testId="consult-thread-persona"
+                  />
+                  <span className="truncate text-xs text-muted-foreground">
+                    {thread.topic || thread.preview || thread.updated_at || thread.key}
+                  </span>
+                </button>
+              ))}
             </div>
-          )}
-          <div className="flex flex-col gap-1">
-            {group.threads.map((thread) => (
-              <button
-                key={thread.key}
-                data-testid="consult-thread"
-                data-key={thread.key}
-                onClick={() => onSelect(thread.key)}
-                className={cn(
-                  "flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-accent",
-                  thread.key === selectedKey && "bg-accent text-accent-foreground",
-                )}
-              >
-                <span className="truncate text-sm font-medium">
-                  {consultThreadTitle(thread)}
-                </span>
-                <span className="truncate text-xs text-muted-foreground">
-                  {thread.topic || thread.preview || thread.updated_at || thread.key}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-      ))}
+          </section>
+        );
+      })}
     </div>
   );
 

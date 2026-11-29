@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/api", () => ({
@@ -142,8 +142,16 @@ function configureApi() {
   vi.mocked(api.consultThreads).mockResolvedValue({
     threads,
     groups: [
-      { persona: "cross-border-tax", threads: [threads[0]] },
-      { persona: "privacy", threads: [threads[1]] },
+      {
+        persona: "cross-border-tax",
+        personaMeta: { name: "Cross-Border Tax", class: "advisor", icon: "receipt" },
+        threads: [threads[0]],
+      },
+      {
+        persona: "privacy",
+        personaMeta: { name: "Privacy", class: "campaign", icon: "compass" },
+        threads: [threads[1]],
+      },
     ],
   });
   vi.mocked(api.consultCase).mockResolvedValue({
@@ -180,7 +188,15 @@ describe("Consult tab — both shells", () => {
     );
 
     expect(await screen.findAllByTestId("consult-thread-group")).toHaveLength(2);
-    expect(screen.getAllByText("cross-border-tax").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Cross-Border Tax").length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId("consult-persona-header")[0]).toHaveTextContent(
+      "Cross-Border Tax",
+    );
+    expect(
+      within(screen.getAllByTestId("consult-thread")[0]).getByTestId(
+        "consult-thread-persona",
+      ),
+    ).toHaveTextContent("Cross-Border Tax");
     fireEvent.click(screen.getAllByTestId("consult-thread")[0]);
 
     await waitFor(() =>
@@ -245,6 +261,14 @@ describe("Consult tab — both shells", () => {
 
     expect((await screen.findAllByTestId("consult-thread")).length).toBe(2);
     expect(screen.getByTestId("consult-new")).toBeInTheDocument();
+    expect(screen.getAllByTestId("consult-persona-header")[0]).toHaveTextContent(
+      "Cross-Border Tax",
+    );
+    expect(
+      within(screen.getAllByTestId("consult-thread")[0]).getByTestId(
+        "consult-thread-persona",
+      ),
+    ).toHaveTextContent("Cross-Border Tax");
     fireEvent.click(screen.getAllByTestId("consult-thread")[0]);
 
     await waitFor(() =>

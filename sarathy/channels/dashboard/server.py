@@ -370,6 +370,89 @@ def _parse_consult_case(path: Path) -> dict | None:
     return case or None
 
 
+def _persona_slug_ok(slug: str) -> bool:
+    return bool(slug) and slug not in {".", ".."} and bool(_CONSULT_SEGMENT_RE.fullmatch(slug))
+
+
+def _persona_dir(root: Path, slug: str) -> Path | None:
+    if not _persona_slug_ok(slug):
+        return None
+    resolved_root = root.resolve()
+    path = (resolved_root / slug).resolve()
+    if path.parent != resolved_root:
+        return None
+    return path
+
+
+def _parse_persona_frontmatter(path: Path) -> dict:
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return {}
+    if not lines or lines[0].strip() != "---":
+        return {}
+    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+    if end is None:
+        return {}
+    parsed: dict = {}
+    for line in lines[1:end]:
+        if ":" not in line or line.lstrip().startswith("- "):
+            continue
+        key, _, raw = line.partition(":")
+        field = key.strip()
+        if not field or field != key.strip():
+            continue
+        value = _consult_yaml_value(raw)
+        if value is not None:
+            parsed[field] = value
+    return parsed
+
+
+def _persona_meta(root: Path, slug: str) -> dict:
+    meta: dict = {}
+    if not slug.startswith("_") and slug != "active":
+        persona_dir = _persona_dir(root, slug)
+        if persona_dir is not None:
+            meta = _parse_persona_frontmatter(persona_dir / "PERSONA.md")
+    return {
+        "name": meta.get("name") or slug.replace("-", " ").title(),
+        "class": meta.get("class") or "advisor",
+        "icon": meta.get("icon") or "user-round",
+        "tone": meta.get("tone") or "",
+        "citation": meta.get("citation") or "",
+    }
+
+
+def _persona_case_count(persona_dir: Path) -> int:
+    try:
+        return sum(
+            1
+            for path in (persona_dir / "cases").iterdir()
+            if path.is_dir() and (path / "case.md").is_file()
+        )
+    except OSError:
+        return 0
+
+
+def _persona_entry(root: Path, slug: str) -> dict:
+    meta = _persona_meta(root, slug)
+    persona_dir = _persona_dir(root, slug)
+    case_count = (
+        _persona_case_count(persona_dir)
+        if persona_dir is not None and persona_dir.is_dir()
+        else 0
+    )
+    return {
+        "slug": slug,
+        "name": meta["name"],
+        "class": meta["class"],
+        "icon": meta["icon"],
+        "tone": meta["tone"],
+        "citation": meta["citation"],
+        "caseCount": case_count,
+    }
+
+
 def _ask_frame(line: bytes) -> dict | None:
     """One NDJSON frame of the Ask stream, or ``None`` when the line is not one.
 
@@ -1353,6 +1436,7 @@ class DashboardChannel(BaseChannel):
         app.router.add_post("/api/runtime", self._api_runtime_set)
         app.router.add_post("/api/restart", self._api_restart)
         app.router.add_get("/api/sessions", self._api_sessions)
+        app.router.add_get("/api/personas", self._api_personas)
         app.router.add_get("/api/consult/threads", self._api_consult_threads)
         app.router.add_get("/api/consult/case", self._api_consult_case)
         app.router.add_get("/api/sessions/archive", self._api_sessions_archive)
@@ -2935,6 +3019,33 @@ class DashboardChannel(BaseChannel):
         root = Path(workspace) if workspace else self._workspace_root()
         return root / "personas"
 
+    async def _api_personas(self, request: web.Request) -> web.Response:
+        root = self._consult_personas_root().resolve()
+        slug = (request.query.get("slug") or "").strip()
+        if slug:
+            persona_dir = _persona_dir(root, slug)
+            if (
+                persona_dir is None
+                or not persona_dir.is_dir()
+                or slug.startswith("_")
+                or slug == "active"
+            ):
+                return web.json_response({"error": "invalid persona slug"}, status=400)
+            entries = [_persona_entry(root, slug)]
+        else:
+            entries = []
+            try:
+                children = sorted(root.iterdir(), key=lambda path: path.name)
+            except OSError:
+                children = []
+            for path in children:
+                if not path.is_dir() or path.name.startswith("_") or path.name == "active":
+                    continue
+                if not _persona_slug_ok(path.name) or _persona_dir(root, path.name) is None:
+                    continue
+                entries.append(_persona_entry(root, path.name))
+        return web.json_response({"personas": entries})
+
     async def _api_consult_threads(self, request: web.Request) -> web.Response:
         if not self.session_manager:
             return web.json_response({"error": "sessions unavailable"}, status=503)
@@ -2990,10 +3101,21 @@ class DashboardChannel(BaseChannel):
         grouped: dict[str, list[dict]] = {}
         for row in threads:
             grouped.setdefault(row["persona"], []).append(row)
-        groups = [
-            {"persona": persona, "threads": grouped[persona]}
-            for persona in sorted(grouped)
-        ]
+        personas_root = self._consult_personas_root().resolve()
+        groups = []
+        for persona in sorted(grouped):
+            meta = _persona_meta(personas_root, persona)
+            groups.append(
+                {
+                    "persona": persona,
+                    "threads": grouped[persona],
+                    "personaMeta": {
+                        "name": meta["name"],
+                        "class": meta["class"],
+                        "icon": meta["icon"],
+                    },
+                }
+            )
         return web.json_response({"threads": threads, "groups": groups})
 
     async def _api_consult_case(self, request: web.Request) -> web.Response:

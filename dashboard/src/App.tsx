@@ -20,11 +20,13 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { DEFAULT_SUGGESTIONS } from "@/components/GreetingState";
 import { Logo } from "@/components/logo";
 import { NotificationControls } from "@/components/NotificationControls";
+import { PersonaPicker } from "@/components/PersonaPicker";
 import { PresenceIndicator } from "@/components/Presence";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { api, AuthError, clearToken, getToken } from "@/lib/api";
 import { setActiveAskThreadId, subscribeAskHistoryRequest } from "@/lib/ask";
+import { consultSeedPrompt } from "@/lib/consult";
 import { toSection, type NavSection } from "@/lib/navigation";
 import type { SlashCommand } from "@/lib/palette";
 import type { Quote } from "@/lib/quotes";
@@ -43,9 +45,15 @@ import {
   useTurn,
 } from "@/lib/turn";
 import { ThemeProvider } from "@/lib/theme";
-import type { ConsultThread, SessionInfo } from "@/lib/types";
+import type {
+  ConsultThread,
+  FollowUpSeed,
+  PersonaSummary,
+  SessionInfo,
+} from "@/lib/types";
 import { DASHBOARD_SESSION_KEY, resetLastSession, useLastSession } from "@/lib/useLastSession";
 import { useNotificationPref } from "@/lib/useNotificationPref";
+import { usePersonaPicker } from "@/lib/usePersonaPicker";
 import { useNotifications } from "@/lib/useNotifications";
 import type { AppNotification } from "@/lib/useNotifications";
 import { cn } from "@/lib/utils";
@@ -91,10 +99,7 @@ function AppInner() {
    * Notification text handed to the composer by "Reply" (spec 126 §D). The
    * nonce changes per Reply so the same notification twice re-seeds the composer.
    */
-  const [followUpSeed, setFollowUpSeed] = useState<{
-    text: string;
-    nonce: number;
-  } | null>(null);
+  const [followUpSeed, setFollowUpSeed] = useState<FollowUpSeed | null>(null);
   // `streaming` is DERIVED from the server-owned turn state (spec 127 §C.1) —
   // both SPAs read it from the shared module so a missed terminal frame can no
   // longer strand the spinner/Stop button.
@@ -424,16 +429,19 @@ function AppInner() {
     [requestSection],
   );
 
-  const handleNewConsult = useCallback(
-    (thread: ConsultThread | null) => {
-      const topic = thread?.case?.title || thread?.topic || thread?.case_id;
-      const text = topic
-        ? `Start a new consult for ${topic} (${thread?.persona ?? "consult"}): what should I ask next?`
-        : "Start a new consult for a cross-border tax case: what should I ask next?";
-      setFollowUpSeed({ text, nonce: Date.now() });
+  const handlePersonaChosen = useCallback(
+    (persona: PersonaSummary) => {
+      const text = consultSeedPrompt(persona);
+      setFollowUpSeed({ text, nonce: Date.now(), draft: text });
       requestSection("chat");
     },
     [requestSection],
+  );
+  const personaPicker = usePersonaPicker(handlePersonaChosen);
+
+  const handleNewConsult = useCallback(
+    (_thread: ConsultThread | null) => personaPicker.openPicker(),
+    [personaPicker.openPicker],
   );
 
   /**
@@ -781,6 +789,15 @@ function AppInner() {
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         onRun={runCommand}
+      />
+      <PersonaPicker
+        variant="desktop"
+        open={personaPicker.open}
+        personas={personaPicker.personas}
+        loading={personaPicker.loading}
+        error={personaPicker.error}
+        onChoose={personaPicker.choose}
+        onClose={personaPicker.closePicker}
       />
     </div>
   );

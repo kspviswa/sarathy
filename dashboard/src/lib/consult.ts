@@ -1,5 +1,10 @@
 import type { ChatMessage } from "@/views/ChatView";
-import type { ConsultThread, ConsultThreadGroup, SessionMessage } from "@/lib/types";
+import type {
+  ConsultThread,
+  ConsultThreadGroup,
+  PersonaIdentity,
+  SessionMessage,
+} from "@/lib/types";
 
 export function parseConsultKey(key: string | null | undefined): {
   persona: string;
@@ -57,4 +62,28 @@ export function consultArtifactCount(
 
 export function consultCaseDirectory(thread: ConsultThread): string {
   return `personas/${thread.persona}/cases/${thread.case_id}`;
+}
+
+export function fallbackPersonaIdentity(slug: string): PersonaIdentity {
+  return {
+    name: slug
+      .replace(/-/g, " ")
+      .replace(/\b\w/g, (char) => char.toUpperCase()),
+    class: "advisor",
+    icon: "user-round",
+  };
+}
+
+export function personaSentence(tone: string | undefined | null): string {
+  const text = (tone ?? "").trim();
+  if (!text) return "";
+  return text.split(/(?<=[.!?])\s+/)[0]?.trim() ?? text;
+}
+
+/**
+ * The picker only seeds a prompt. It never creates a consult thread —
+ * thread creation stays job-driven in backend.py `resolve_consult_session`.
+ */
+export function consultSeedPrompt(persona: { name: string; slug: string }): string {
+  return `Start a new consult for ${persona.name} (${persona.slug}): what should I ask next?`;
 }

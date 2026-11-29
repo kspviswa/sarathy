@@ -110,7 +110,7 @@ export function ChatView({
   sessionKey?: string;
   /** A notification-center "Reply" lands here as a pre-seeded quote chip. Keyed
    *  on `nonce` so replying to the same notification twice re-seeds. */
-  followUpSeed?: { text: string; nonce: number } | null;
+  followUpSeed?: { text: string; nonce: number; draft?: string } | null;
   /** Called once a `followUpSeed` has been applied, so the owner can clear it. */
   onFollowUpSeedConsumed?: () => void;
   /** Switch to the Sessions tab (spec §A). */
@@ -215,10 +215,10 @@ export function ChatView({
         source_role: "assistant",
       }),
     );
-    setInput((prev) => prev.trim() || "Replying to this notification — ");
+    setInput((prev) => prev.trim() || followUpSeed.draft || "Replying to this notification — ");
     textareaRef.current?.focus();
     onFollowUpSeedConsumed?.();
-  }, [followUpSeed?.nonce, followUpSeed?.text, onFollowUpSeedConsumed]);
+  }, [followUpSeed?.nonce, followUpSeed?.text, followUpSeed?.draft, onFollowUpSeedConsumed]);
 
   // Auto-follow while pinned, and the "jump to latest" state when not
   // (spec 141 §A). Shared with desktop — see `lib/useChatScroll.ts`. Mobile

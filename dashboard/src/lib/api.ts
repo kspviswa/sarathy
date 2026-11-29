@@ -12,6 +12,7 @@ import type {
   ModalitiesResponse,
   ModalityRole,
   PairResponse,
+  PersonaSummary,
   ProviderModelsResponse,
   ProvidersResponse,
   RoleStatusResponse,
@@ -194,6 +195,8 @@ export const api = {
   restart: () => request<{ ok: boolean }>("/api/restart", { method: "POST" }),
 
   sessions: () => request<{ sessions: SessionInfo[] }>("/api/sessions"),
+
+  personas: () => request<{ personas: PersonaSummary[] }>("/api/personas"),
 
   consultThreads: () =>
     request<{

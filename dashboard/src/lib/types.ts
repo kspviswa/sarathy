@@ -77,6 +77,7 @@ export interface ConsultThread {
 export interface ConsultThreadGroup {
   persona: string;
   threads: ConsultThread[];
+  personaMeta?: PersonaIdentity;
 }
 
 export interface ConsultCaseDetail {
@@ -84,6 +85,25 @@ export interface ConsultCaseDetail {
   advice: string[];
   sourcesCount: number;
   casePath: string;
+}
+
+export interface PersonaIdentity {
+  name: string;
+  class: string;
+  icon: string;
+}
+
+export interface PersonaSummary extends PersonaIdentity {
+  slug: string;
+  tone: string;
+  citation: string;
+  caseCount: number;
+}
+
+export interface FollowUpSeed {
+  text: string;
+  nonce: number;
+  draft?: string;
 }
 
 export interface SessionMessage {

@@ -6,6 +6,7 @@ import type {
   PersonaIdentity,
   SessionMessage,
 } from "@/lib/types";
+import { cleanRenderedContent } from "@/lib/messageText";
 
 export function parseConsultKey(key: string | null | undefined): {
   persona: string;
@@ -38,16 +39,36 @@ export function groupConsultThreads(threads: ConsultThread[]): ConsultThreadGrou
   })).sort((a, b) => a.persona.localeCompare(b.persona));
 }
 
+/**
+ * A consult "dispatch" turn is the gateway's own bookkeeping — the prompt that
+ * woke the agent for a case, or the notice that a job was dispatched. It is
+ * stored as a USER turn, but the person never typed it (Viswa, 2026-11-29):
+ * seeing it as his own bubble is a lie about the transcript. The case's real
+ * opening is the assistant's intro message that follows it, so the dispatch
+ * turn is dropped at render time — the stored session is untouched.
+ */
+const CONSULT_DISPATCH_TURN =
+  /^(?:\[case opened\]|consult dispatched\b|\[case opened\]\s*consult dispatched\b)/i;
+
+export function isConsultDispatchTurn(content: string): boolean {
+  return CONSULT_DISPATCH_TURN.test(cleanRenderedContent(content).trim());
+}
+
 export function toChatMessages(messages: SessionMessage[]): ChatMessage[] {
-  return messages.map((message, index) => ({
-    role: message.role === "user" ? "user" : "assistant",
-    content: message.content,
-    timestamp: message.timestamp,
-    turnId: message.turn_id,
-    media: message.media,
-    quotes: message.quotes as ChatMessage["quotes"],
-    bubbleId: message.turn_id ?? `${message.timestamp ?? ""}-${index}`,
-  }));
+  return messages
+    .filter(
+      (message) =>
+        !(message.role === "user" && isConsultDispatchTurn(message.content)),
+    )
+    .map((message, index) => ({
+      role: message.role === "user" ? "user" : "assistant",
+      content: message.content,
+      timestamp: message.timestamp,
+      turnId: message.turn_id,
+      media: message.media,
+      quotes: message.quotes as ChatMessage["quotes"],
+      bubbleId: message.turn_id ?? `${message.timestamp ?? ""}-${index}`,
+    }));
 }
 
 export function consultThreadTitle(thread: ConsultThread): string {

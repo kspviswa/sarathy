@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -99,6 +100,7 @@ export function ChatView({
   onOpenSessions,
   onBrowseFiles,
   leading = null,
+  leadingAfterFirst = false,
 }: {
   messages: ChatMessage[];
   streaming: boolean;
@@ -131,6 +133,12 @@ export function ChatView({
    * desktop shell through ConsultSurface — never a second mobile scroll pane.
    */
   leading?: ReactNode | null;
+  /**
+   * Place `leading` AFTER the first message instead of above it — the consult
+   * case card belongs under the assistant's intro sentence. Parity with the
+   * desktop ChatView (Viswa, 2026-11-29).
+   */
+  leadingAfterFirst?: boolean;
 }) {
   const [input, setInput] = useState("");
   const [composerPreview, setComposerPreview] = useState(false);
@@ -258,6 +266,9 @@ export function ChatView({
     () => (streaming ? liveBubbleIndex(messages) : -1),
     [streaming, messages],
   );
+
+  // Where the `leading` block lands in the transcript — same rule as desktop.
+  const leadingIndex = leadingAfterFirst && messages.length > 0 ? 1 : 0;
 
   // Auto-grow with content (spec 126 §F). The textarea now owns a full-width
   // row, so its resting height drops from 96px to 64px: on a 360×640 phone the
@@ -468,7 +479,7 @@ export function ChatView({
             className="flex w-full flex-col gap-3"
             data-testid="mobile-message-list"
           >
-            {leading}
+            {leadingIndex === 0 ? leading : null}
             {messages.length === 0 && !leading ? (
               loading ? (
                 <div className="flex items-center justify-center gap-2 py-20 text-sm text-muted-foreground">
@@ -485,23 +496,28 @@ export function ChatView({
               )
             ) : null}
             {messages.map((m, i) => (
-              <MobileMessage
-                key={m.bubbleId ?? m.turnId ?? m.messageId ?? i}
-                message={m}
-                /* Parity with desktop: the live treatment belongs to the bubble the
-                 turn in flight is writing, never to every bubble because the
-                 SESSION is streaming (spec 135 §A follow-up). */
-                live={streaming && i === liveIndex}
-                onOpenFile={onOpenFile}
-                onRegenerate={
-                  m.role === "assistant" && !streaming
-                    ? onRegenerate
-                    : undefined
-                }
-                onReply={!streaming ? () => setReplyToMsg(m) : undefined}
-                onSend={(text) => void onSend(text, undefined)}
-              />
+              <Fragment key={m.bubbleId ?? m.turnId ?? m.messageId ?? i}>
+                {leadingIndex === i ? leading : null}
+                <MobileMessage
+                  message={m}
+                  /* Parity with desktop: the live treatment belongs to the bubble the
+                   turn in flight is writing, never to every bubble because the
+                   SESSION is streaming (spec 135 §A follow-up). */
+                  live={streaming && i === liveIndex}
+                  onOpenFile={onOpenFile}
+                  onRegenerate={
+                    m.role === "assistant" && !streaming
+                      ? onRegenerate
+                      : undefined
+                  }
+                  onReply={!streaming ? () => setReplyToMsg(m) : undefined}
+                  onSend={(text) => void onSend(text, undefined)}
+                />
+              </Fragment>
             ))}
+            {leadingIndex === messages.length && messages.length > 0
+              ? leading
+              : null}
 
             {/* Parity with the desktop ChatView: a live status strip while the
               turn is running. It reads the turn's newest narrated phase —

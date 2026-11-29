@@ -34,6 +34,11 @@ export interface ConsultChatProps {
   onNewConsult: () => void;
   onOpenFile: (path: string) => void;
   leading: ReactNode | null;
+  /**
+   * The case card renders AFTER the assistant's intro sentence, so the thread
+   * opens with the intro message and the card follows it (Viswa, 2026-11-29).
+   */
+  leadingAfterFirst: boolean;
 }
 
 export function ConsultSurface({
@@ -205,6 +210,7 @@ export function ConsultSurface({
         onNewConsult: () => setWizardOpen(true),
         onOpenFile: onOpenFiles,
         leading,
+        leadingAfterFirst: true,
       })}
     </div>
   ) : (

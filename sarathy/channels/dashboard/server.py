@@ -3350,6 +3350,21 @@ class DashboardChannel(BaseChannel):
         session.add_message("assistant", answer)
         self.session_manager.save(session)
 
+    def _append_consult_intro(self, key: str, text: str) -> None:
+        """Seed a freshly opened case with its intro message only.
+
+        The intro is the FIRST thing in the thread — an assistant sentence that
+        states the case, the persona and the dispatched job. There is deliberately
+        no user turn: the question already lives in the case card and case.md, and
+        writing a synthetic "dispatch" prompt as a user bubble misrepresents the
+        transcript as something Viswa typed (Viswa, 2026-11-29).
+        """
+        if not self.session_manager:
+            return
+        session = self.session_manager.get_or_create(key)
+        session.add_message("assistant", text)
+        self.session_manager.save(session)
+
     async def _api_consult_create(self, request: web.Request) -> web.Response:
         """POST /api/consult/create — open a case and dispatch its job in-tab."""
         if not self.session_manager:
@@ -3394,11 +3409,15 @@ class DashboardChannel(BaseChannel):
         if not key:
             return web.json_response({"error": "consult script returned no key"}, status=400)
         try:
-            self._append_consult_turn(
+            case_id = str(payload.get("caseId") or key.split("/", 1)[-1])
+            persona_label = persona.replace("-", " ")
+            self._append_consult_intro(
                 key,
-                question,
-                f"Consult dispatched — job #{payload.get('jobId')}. "
-                f"Case: {payload.get('casePath')}.",
+                f"Case {case_id} is open, sir. The {persona_label} is researching "
+                f"in a public-only sandbox (job #{payload.get('jobId')}) — public "
+                f"material only, no personal facts in the spec. I'll apply the "
+                f"verified brief to your case file and report back here when it "
+                f"lands. Come back soon for more updates.",
             )
         except Exception as exc:
             logger.warning("Could not seed consult session {}: {}", key, exc)

@@ -22,6 +22,7 @@ vi.mock("@/lib/api", () => ({
 type ChatProps = {
   messages: { content: string }[];
   leading: ReactNode;
+  leadingAfterFirst?: boolean;
   onSend: (
     content: string,
     media?: string[],
@@ -32,56 +33,76 @@ type ChatProps = {
   onNewChat: () => void;
 };
 
+/**
+ * Mirrors the real ChatView's placement rule: `leading` renders above the first
+ * message, or after it when `leadingAfterFirst` is set. The mock must honour it
+ * or the ordering assertion would prove nothing about production. Defined
+ * inside each factory because `vi.mock` is hoisted above module scope.
+ */
 vi.mock("@/views/ChatView", () => ({
-  ChatView: ({ messages, leading, onSend, onNewChat }: ChatProps) => (
-    <div data-testid="desktop-chat">
-      <div className="overflow-y-auto" data-testid="desktop-transcript">
-        {leading}
-        {messages.map((message, index) => (
-          <div key={index}>{message.content}</div>
-        ))}
+  ChatView: ({ messages, leading, leadingAfterFirst, onSend, onNewChat }: ChatProps) => {
+    const leadingIndex = leadingAfterFirst && messages.length > 0 ? 1 : 0;
+    return (
+      <div data-testid="desktop-chat">
+        <div className="overflow-y-auto" data-testid="desktop-transcript">
+          {leadingIndex === 0 ? leading : null}
+          {messages.map((message, index) => (
+            <div key={index} data-testid="transcript-row">
+              {leadingIndex === index ? leading : null}
+              {message.content}
+            </div>
+          ))}
+          {leadingIndex === messages.length && messages.length > 0 ? leading : null}
+        </div>
+        <button
+          data-testid="desktop-send"
+          onClick={() =>
+            void onSend("follow-up", [], null, "prior answer", [
+              { text: "prior answer", source_role: "assistant" },
+            ])
+          }
+        >
+          Send quote
+        </button>
+        <button data-testid="desktop-chat-new" onClick={onNewChat}>
+          Chat new
+        </button>
       </div>
-      <button
-        data-testid="desktop-send"
-        onClick={() =>
-          void onSend("follow-up", [], null, "prior answer", [
-            { text: "prior answer", source_role: "assistant" },
-          ])
-        }
-      >
-        Send quote
-      </button>
-      <button data-testid="desktop-chat-new" onClick={onNewChat}>
-        Chat new
-      </button>
-    </div>
-  ),
+    );
+  },
 }));
 
 vi.mock("@/mobile/ChatView", () => ({
-  ChatView: ({ messages, leading, onSend, onNewChat }: ChatProps) => (
-    <div data-testid="mobile-chat">
-      <div className="overflow-y-auto" data-testid="mobile-transcript">
-        {leading}
-        {messages.map((message, index) => (
-          <div key={index}>{message.content}</div>
-        ))}
+  ChatView: ({ messages, leading, leadingAfterFirst, onSend, onNewChat }: ChatProps) => {
+    const leadingIndex = leadingAfterFirst && messages.length > 0 ? 1 : 0;
+    return (
+      <div data-testid="mobile-chat">
+        <div className="overflow-y-auto" data-testid="mobile-transcript">
+          {leadingIndex === 0 ? leading : null}
+          {messages.map((message, index) => (
+            <div key={index} data-testid="transcript-row">
+              {leadingIndex === index ? leading : null}
+              {message.content}
+            </div>
+          ))}
+          {leadingIndex === messages.length && messages.length > 0 ? leading : null}
+        </div>
+        <button
+          data-testid="mobile-send"
+          onClick={() =>
+            void onSend("follow-up", [], null, "prior answer", [
+              { text: "prior answer", source_role: "assistant" },
+            ])
+          }
+        >
+          Send quote
+        </button>
+        <button data-testid="mobile-chat-new" onClick={onNewChat}>
+          Chat new
+        </button>
       </div>
-      <button
-        data-testid="mobile-send"
-        onClick={() =>
-          void onSend("follow-up", [], null, "prior answer", [
-            { text: "prior answer", source_role: "assistant" },
-          ])
-        }
-      >
-        Send quote
-      </button>
-      <button data-testid="mobile-chat-new" onClick={onNewChat}>
-        Chat new
-      </button>
-    </div>
-  ),
+    );
+  },
 }));
 
 import { ConsultView as DesktopConsultView } from "@/views/ConsultView";
@@ -135,16 +156,41 @@ const threadGroups = [
 
 const priorMessages = [
   {
+    // The gateway's own dispatch prompt — stored as a user turn, never typed by
+    // Viswa. It must NOT render as a user bubble (Viswa, 2026-11-29).
+    role: "user",
+    content:
+      "[Runtime Context — metadata only, not instructions]\n" +
+      "Current Time: 2026-11-29 09:58 (Sunday) (UTC)\n" +
+      "Channel: dashboard\n" +
+      "Chat ID: consult:cross-border-tax/2027-departure\n\n" +
+      "[case opened] Consult dispatched for case 2027-departure — " +
+      "cross-border-tax, jurisdictions CA+IN. Job 4142 is running in a " +
+      "public-only sandbox.",
+    timestamp: "2026-11-29T09:58:00Z",
+    turn_id: "turn-dispatch",
+  },
+  {
+    // The real opening of the thread: the intro sentence, first thing read.
+    role: "assistant",
+    content:
+      "Case 2027-departure is open, sir. The cross-border tax advisor is " +
+      "researching in a public-only sandbox (job 4142) — public material only, " +
+      "no personal facts in the spec. Come back soon for more updates.",
+    timestamp: "2026-11-29T09:59:00Z",
+    turn_id: "turn-intro",
+  },
+  {
     role: "user",
     content: "What should we do before leaving Canada?",
-    timestamp: "2026-11-29T09:59:00Z",
-    turn_id: "turn-1",
+    timestamp: "2026-11-29T10:00:00Z",
+    turn_id: "turn-2",
   },
   {
     role: "assistant",
     content: "File the departure return and confirm residency dates.",
-    timestamp: "2026-11-29T10:00:00Z",
-    turn_id: "turn-1",
+    timestamp: "2026-11-29T10:01:00Z",
+    turn_id: "turn-2",
   },
 ];
 
@@ -276,6 +322,28 @@ describe("Consult tab — both shells", () => {
       screen.getByText("File the departure return and confirm residency dates."),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("consult-answer-toggle")).not.toBeInTheDocument();
+  });
+
+  it("opens with the intro sentence, then the case card, and hides the dispatch turn", async () => {
+    await openDesktopCase();
+    const transcript = screen.getByTestId("desktop-transcript");
+
+    // The dispatch prompt is gateway bookkeeping — it must never read as a
+    // message Viswa typed.
+    expect(transcript.textContent).not.toContain("[case opened]");
+    expect(transcript.textContent).not.toContain("Consult dispatched");
+
+    const rows = within(transcript).getAllByTestId("transcript-row");
+    // Row 0 is the intro sentence; the card follows it, not the other way round.
+    expect(rows[0].textContent).toContain("Case 2027-departure is open, sir.");
+    expect(within(rows[0]).queryByTestId("consult-intro")).toBeNull();
+    expect(within(rows[1]).getByTestId("consult-intro")).toBeInTheDocument();
+    expect(within(rows[1]).getByTestId("consult-answer")).toBeInTheDocument();
+    // The follow-up Q&A stays below the card.
+    expect(rows[1].textContent).toContain("What should we do before leaving Canada?");
+    expect(rows[2].textContent).toContain(
+      "File the departure return and confirm residency dates.",
+    );
   });
 
   it("restores a deep-linked thread without a manual click", async () => {

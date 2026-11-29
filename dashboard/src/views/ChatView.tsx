@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -292,6 +293,7 @@ export function ChatView({
   followUpSeed = null,
   onFollowUpSeedConsumed,
   leading = null,
+  leadingAfterFirst = false,
 }: {
   messages: ChatMessage[];
   streaming: boolean;
@@ -326,6 +328,13 @@ export function ChatView({
    * tab passes its intro + answer here; no sibling pane, no second scrollbar.
    */
   leading?: ReactNode | null;
+  /**
+   * Place `leading` AFTER the first message instead of above it. A consult case
+   * opens with the assistant's intro sentence, and the case card belongs under
+   * that sentence — "intro, then the card", not "card, then intro" (Viswa,
+   * 2026-11-29). With no messages the block still renders first.
+   */
+  leadingAfterFirst?: boolean;
 }) {
   const [input, setInput] = useState("");
   const [composerPreview, setComposerPreview] = useState(false);
@@ -461,6 +470,11 @@ export function ChatView({
     () => (streaming ? liveBubbleIndex(messages) : -1),
     [streaming, messages],
   );
+
+  // Where the `leading` block lands in the transcript. Default: above the first
+  // message. A consult case asks for "after the intro sentence" instead, so the
+  // opening message stays the first thing the person reads (Viswa, 2026-11-29).
+  const leadingIndex = leadingAfterFirst && messages.length > 0 ? 1 : 0;
 
   useEffect(() => {
     return () => {
@@ -1013,7 +1027,7 @@ export function ChatView({
             className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4"
             data-testid="message-list"
           >
-            {leading}
+            {leadingIndex === 0 ? leading : null}
             {messages.length === 0 && !leading ? (
               loading ? (
                 <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
@@ -1032,9 +1046,10 @@ export function ChatView({
             ) : null}
 
             {messages.map((m, i) => (
-              <MessageRow
-                key={m.bubbleId ?? m.turnId ?? m.messageId ?? i}
-                message={m}
+              <Fragment key={m.bubbleId ?? m.turnId ?? m.messageId ?? i}>
+                {leadingIndex === i ? leading : null}
+                <MessageRow
+                  message={m}
                 /* The live treatment belongs to the bubble the turn in flight is
                  writing — never to every bubble because the SESSION is streaming
                  (spec 135 §A follow-up: the pulse and the caret used to appear on
@@ -1052,8 +1067,12 @@ export function ChatView({
                 }
                 onReply={() => setReplyToMsg(m)}
                 onSend={(text) => void onSend(text)}
-              />
+                />
+              </Fragment>
             ))}
+            {leadingIndex === messages.length && messages.length > 0
+              ? leading
+              : null}
 
             {streaming && liveStatus && (
               /* Narration, not decoration (spec 134 §B): the label is the newest

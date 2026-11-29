@@ -112,6 +112,14 @@ export interface ConsultBrief {
   advice: ConsultAdviceFile[];
   sources: ConsultSource[];
   sourcesRaw: string;
+  /**
+   * The applied answer — `answer.md` in the case directory. This is the
+   * "What it means for you" half: the verified brief already applied to the
+   * personal facts, written in Sarathy's voice with `[n]` citation markers.
+   * Empty when the case has not been applied yet; the UI then falls back to
+   * the latest advice brief so the thread still shows the substance.
+   */
+  answer: string;
 }
 
 export interface PersonaIdentity {

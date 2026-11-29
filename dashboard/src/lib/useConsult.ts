@@ -99,8 +99,23 @@ export function useConsult(initialKey: string | null = null) {
       } catch {
         sourcesRaw = "";
       }
+      // The applied answer is the case's own summary — the brief already
+      // applied to the personal facts. It is optional: a case that has only
+      // the raw brief still renders, with the latest brief as the answer.
+      let answer = "";
+      try {
+        const file = await api.readFile(`${base}/answer.md`);
+        answer = file.content;
+      } catch {
+        answer = "";
+      }
       if (!mounted.current) return;
-      setBrief({ advice, sources: parseConsultSources(sourcesRaw), sourcesRaw });
+      setBrief({
+        advice,
+        sources: parseConsultSources(sourcesRaw),
+        sourcesRaw,
+        answer,
+      });
     } finally {
       if (mounted.current) setBriefLoading(false);
     }

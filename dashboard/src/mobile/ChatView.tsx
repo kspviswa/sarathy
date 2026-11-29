@@ -9,7 +9,14 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
@@ -91,6 +98,7 @@ export function ChatView({
   onFollowUpSeedConsumed,
   onOpenSessions,
   onBrowseFiles,
+  header = null,
 }: {
   messages: ChatMessage[];
   streaming: boolean;
@@ -117,6 +125,12 @@ export function ChatView({
   onOpenSessions?: () => void;
   /** Switch to the Files tab (spec §A). */
   onBrowseFiles?: () => void;
+  /**
+   * Content rendered at the very top of the transcript, inside the scroll area
+   * so it scrolls with the messages. The Consult tab uses this for the case
+   * answer — the answer is the first thing in the thread.
+   */
+  header?: ReactNode;
 }) {
   const [input, setInput] = useState("");
   const [composerPreview, setComposerPreview] = useState(false);
@@ -469,6 +483,7 @@ export function ChatView({
             className="flex w-full flex-col gap-3"
             data-testid="mobile-message-list"
           >
+            {header}
             {messages.map((m, i) => (
               <MobileMessage
                 key={m.bubbleId ?? m.turnId ?? m.messageId ?? i}

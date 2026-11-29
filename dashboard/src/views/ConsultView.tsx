@@ -49,6 +49,7 @@ export function ConsultView({
           onNewChat={props.onNewConsult}
           onOpenFile={props.onOpenFile}
           sessionKey={consult.selectedKey ?? undefined}
+          header={props.header}
         />
       )}
     />

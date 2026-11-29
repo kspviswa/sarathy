@@ -1,7 +1,7 @@
 import { AlertCircle, ArrowLeft, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { CaseBrief } from "@/components/CaseBrief";
+import { ConsultAnswer } from "@/components/ConsultAnswer";
 import { PersonaBadge } from "@/components/PersonaBadge";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,6 +31,12 @@ export interface ConsultChatProps {
   onStop: () => Promise<void>;
   onNewConsult: () => void;
   onOpenFile: (path: string) => void;
+  /**
+   * The case answer, rendered at the top of the transcript so it scrolls with
+   * the thread — the consult home Viswa asked for. The chat shell decides where
+   * to place it (above the message list, inside the same scroll area).
+   */
+  header?: ReactNode;
 }
 
 export function ConsultSurface({
@@ -167,17 +173,19 @@ export function ConsultSurface({
     </div>
   );
 
+  const answer = (
+    <ConsultAnswer
+      thread={selected}
+      detail={detail}
+      brief={brief}
+      loading={detailLoading || briefLoading}
+      onOpenFile={onOpenFiles}
+    />
+  );
+
   const main = selectedKey ? (
     <div className="flex min-h-0 flex-1 flex-col">
       {isMobile && <div className="border-b px-2 py-1">{back}</div>}
-      <CaseBrief
-        thread={selected}
-        detail={detail}
-        brief={brief}
-        loading={detailLoading || briefLoading}
-        variant={variant}
-        onOpenFile={onOpenFiles}
-      />
       {renderChat({
         messages,
         streaming: sending,
@@ -186,6 +194,7 @@ export function ConsultSurface({
         onStop,
         onNewConsult,
         onOpenFile: onOpenFiles,
+        header: answer,
       })}
     </div>
   ) : (

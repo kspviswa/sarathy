@@ -20,6 +20,7 @@ vi.mock("@/views/ChatView", () => ({
     messages,
     onSend,
     onNewChat,
+    header,
   }: {
     messages: { content: string }[];
     onSend: (
@@ -30,8 +31,10 @@ vi.mock("@/views/ChatView", () => ({
       quotes?: { text: string; source_role?: string }[],
     ) => Promise<void>;
     onNewChat: () => void;
+    header?: React.ReactNode;
   }) => (
     <div data-testid="desktop-chat">
+      {header}
       {messages.map((message, index) => (
         <div key={index}>{message.content}</div>
       ))}
@@ -57,6 +60,7 @@ vi.mock("@/mobile/ChatView", () => ({
     messages,
     onSend,
     onNewChat,
+    header,
   }: {
     messages: { content: string }[];
     onSend: (
@@ -67,8 +71,10 @@ vi.mock("@/mobile/ChatView", () => ({
       quotes?: { text: string; source_role?: string }[],
     ) => Promise<void>;
     onNewChat: () => void;
+    header?: React.ReactNode;
   }) => (
     <div data-testid="mobile-chat">
+      {header}
       {messages.map((message, index) => (
         <div key={index}>{message.content}</div>
       ))}
@@ -176,6 +182,13 @@ function configureApi() {
       return {
         path,
         content: "# Departure brief\n\nFile the **departure return** first.",
+      };
+    }
+    if (path.endsWith("/answer.md")) {
+      return {
+        path,
+        content:
+          "# What this means\n\nFile the **departure return** first [1].",
       };
     }
     if (path.endsWith("/sources.jsonl")) {
@@ -301,31 +314,32 @@ describe("Consult tab — both shells", () => {
     expect(screen.queryByTestId("mobile-chat")).not.toBeInTheDocument();
   });
 
-  it("renders the advice and evidence inside the thread, not as a folder hunt", async () => {
+  it("renders the applied answer with citations and sources in the thread", async () => {
     render(<DesktopConsultView onNewConsult={vi.fn()} onOpenFiles={vi.fn()} />);
     expect((await screen.findAllByTestId("consult-thread")).length).toBe(2);
     fireEvent.click(screen.getAllByTestId("consult-thread")[0]);
 
-    // The brief fetches the advice document and the evidence list by name.
+    // The answer is fetched by name, alongside the evidence list.
     await waitFor(() =>
       expect(api.readFile).toHaveBeenCalledWith(
-        "personas/cross-border-tax/cases/2027-departure/advice/2026-11-29.md",
+        "personas/cross-border-tax/cases/2027-departure/answer.md",
       ),
     );
     expect(api.readFile).toHaveBeenCalledWith(
       "personas/cross-border-tax/cases/2027-departure/sources.jsonl",
     );
 
-    // Advice renders as markdown (bold, not literal asterisks).
-    const advice = await screen.findByTestId("consult-advice");
-    expect(advice).toHaveTextContent("2026-11-29.md");
-    expect(within(advice).getByText("departure return").tagName).toBe("STRONG");
+    // The answer renders as markdown — bold, not literal asterisks — and the
+    // [1] marker becomes a citation pill pointing at the source.
+    const answer = await screen.findByTestId("consult-answer-markdown");
+    expect(within(answer).getByText("departure return").tagName).toBe("STRONG");
+    const pill = within(answer).getByTestId("consult-citation-1");
+    expect(pill).toHaveAttribute("href", "https://canada.ca/departure");
 
-    // Evidence is present and opens on demand.
-    expect(screen.getByTestId("consult-evidence-toggle")).toHaveTextContent(
-      "Evidence · 1 source",
+    // The evidence is present as source cards, not a folder hunt.
+    expect(screen.getByTestId("consult-sources")).toHaveTextContent(
+      "Sources (1)",
     );
-    fireEvent.click(screen.getByTestId("consult-evidence-toggle"));
     expect(screen.getByText("CRA departure guide")).toBeInTheDocument();
   });
 });

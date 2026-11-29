@@ -31,12 +31,6 @@ export interface ConsultChatProps {
   onStop: () => Promise<void>;
   onNewConsult: () => void;
   onOpenFile: (path: string) => void;
-  /**
-   * The case answer, rendered at the bottom of the transcript so it scrolls
-   * with the thread — the consult home Viswa asked for. The chat shell decides
-   * where to place it (after the message list, inside the same scroll area).
-   */
-  footer?: ReactNode;
 }
 
 export function ConsultSurface({
@@ -180,22 +174,40 @@ export function ConsultSurface({
       brief={brief}
       loading={detailLoading || briefLoading}
       onOpenFile={onOpenFiles}
+      defaultCollapsed={isMobile}
     />
   );
 
   const main = selectedKey ? (
     <div className="flex min-h-0 flex-1 flex-col">
       {isMobile && <div className="border-b px-2 py-1">{back}</div>}
-      {renderChat({
-        messages,
-        streaming: sending,
-        loading: transcriptLoading,
-        onSend,
-        onStop,
-        onNewConsult,
-        onOpenFile: onOpenFiles,
-        footer: answer,
-      })}
+      {/*
+        The answer owns its own bounded, scrollable pane ABOVE the transcript.
+        It must never be a child of the chat's scroll area: a 2,000px answer
+        inside the transcript pushed the conversation up and the auto-scroll
+        pinned to the answer's tail, so a follow-up the user just typed landed
+        above the fold and looked unsent (Viswa, 2026-11-29).
+      */}
+      <div
+        data-testid="consult-answer-pane"
+        className={cn(
+          "shrink-0 overflow-y-auto border-b",
+          isMobile ? "max-h-[34vh]" : "max-h-[38vh]",
+        )}
+      >
+        {answer}
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col">
+        {renderChat({
+          messages,
+          streaming: sending,
+          loading: transcriptLoading,
+          onSend,
+          onStop,
+          onNewConsult,
+          onOpenFile: onOpenFiles,
+        })}
+      </div>
     </div>
   ) : (
     <div data-testid="consult-thread-placeholder" className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
@@ -210,7 +222,16 @@ export function ConsultSurface({
       data-testid="consult-view"
       className={cn(
         "flex min-h-0",
-        isMobile ? "h-full flex-col overflow-y-auto" : "h-full flex-row",
+        isMobile
+          ? cn(
+              "h-full flex-col",
+              // With a case open the answer pane and the transcript each own
+              // their scroll; the shell must NOT scroll as a whole or the
+              // composer ends up thousands of pixels below the fold. Only the
+              // thread list scrolls as a page.
+              selectedKey ? "overflow-hidden" : "overflow-y-auto",
+            )
+          : "h-full flex-row",
       )}
     >
       {(!isMobile || !selectedKey) && (
@@ -230,7 +251,7 @@ export function ConsultSurface({
           {list}
         </aside>
       )}
-      <div data-testid="consult-main" className="flex min-w-0 flex-1 flex-col">
+      <div data-testid="consult-main" className="flex min-h-0 min-w-0 flex-1 flex-col">
         {isMobile && <div className="border-b px-2 py-1">{newConsult}</div>}
         {main}
       </div>

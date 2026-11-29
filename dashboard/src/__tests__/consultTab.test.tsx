@@ -20,7 +20,6 @@ vi.mock("@/views/ChatView", () => ({
     messages,
     onSend,
     onNewChat,
-    footer,
   }: {
     messages: { content: string }[];
     onSend: (
@@ -31,10 +30,8 @@ vi.mock("@/views/ChatView", () => ({
       quotes?: { text: string; source_role?: string }[],
     ) => Promise<void>;
     onNewChat: () => void;
-    footer?: React.ReactNode;
   }) => (
     <div data-testid="desktop-chat">
-      {footer}
       {messages.map((message, index) => (
         <div key={index}>{message.content}</div>
       ))}
@@ -60,7 +57,6 @@ vi.mock("@/mobile/ChatView", () => ({
     messages,
     onSend,
     onNewChat,
-    footer,
   }: {
     messages: { content: string }[];
     onSend: (
@@ -71,10 +67,8 @@ vi.mock("@/mobile/ChatView", () => ({
       quotes?: { text: string; source_role?: string }[],
     ) => Promise<void>;
     onNewChat: () => void;
-    footer?: React.ReactNode;
   }) => (
     <div data-testid="mobile-chat">
-      {footer}
       {messages.map((message, index) => (
         <div key={index}>{message.content}</div>
       ))}
@@ -341,5 +335,23 @@ describe("Consult tab — both shells", () => {
       "Sources (1)",
     );
     expect(screen.getByText("CRA departure guide")).toBeInTheDocument();
+  });
+
+  it("keeps the answer OUTSIDE the chat transcript's scroll area", async () => {
+    // Regression guard (2026-11-29): the answer was once rendered as a footer
+    // INSIDE the chat's scroll area. A 2,000px answer pushed the conversation
+    // up and the auto-scroll pinned to the answer's tail, so a follow-up the
+    // user just typed landed above the fold and looked unsent. The answer must
+    // be a bounded sibling ABOVE the transcript, never a child of it.
+    render(<DesktopConsultView onNewConsult={vi.fn()} onOpenFiles={vi.fn()} />);
+    expect((await screen.findAllByTestId("consult-thread")).length).toBe(2);
+    fireEvent.click(screen.getAllByTestId("consult-thread")[0]);
+
+    const pane = await screen.findByTestId("consult-answer-pane");
+    const chat = screen.getByTestId("desktop-chat");
+    expect(pane).toBeInTheDocument();
+    expect(within(pane).getByTestId("consult-answer")).toBeInTheDocument();
+    // The transcript must not own the answer.
+    expect(within(chat).queryByTestId("consult-answer")).not.toBeInTheDocument();
   });
 });

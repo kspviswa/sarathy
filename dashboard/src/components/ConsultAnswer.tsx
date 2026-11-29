@@ -1,5 +1,5 @@
-import { Loader2 } from "lucide-react";
-import { useMemo } from "react";
+import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
+import { useMemo, useState } from "react";
 import type { Components } from "react-markdown";
 
 import { AskSources } from "@/components/ask/AskSources";
@@ -24,10 +24,17 @@ import type {
  *
  * Viswa's contract (2026-11-29): the Consult tab is the consult home. He does
  * not want to hunt the Files tab for the substance of a case. The final answer
- * is presented IN the thread, in Sarathy's voice, with each statement backed by
- * the consult's evidence as markdown footnotes — the same `[n]` citation pills
- * Ask mode uses. He reads the summary directly, clicks a source to learn more,
- * and asks follow-ups in the chat input below.
+ * is presented with each statement backed by the consult's evidence as markdown
+ * footnotes — the same `[n]` citation pills Ask mode uses. He reads the summary
+ * directly, clicks a source to learn more, and asks follow-ups in the chat
+ * input below.
+ *
+ * LAYOUT CONTRACT (2026-11-29, second pass): this card is a SIBLING ABOVE the
+ * chat transcript, never a child of it. A long answer (2,000px+) placed inside
+ * the transcript's scroll area pushed the conversation up and the auto-scroll
+ * pinned to the answer's tail — so a follow-up the user just typed landed above
+ * the fold and looked like it had not been sent. The answer owns its own
+ * bounded, scrollable pane; the transcript below stays a clean chat.
  *
  * The answer is `answer.md` in the case directory — the verified brief already
  * applied to the personal facts. When a case has not been applied yet, the
@@ -64,16 +71,24 @@ export function ConsultAnswer({
   brief,
   loading,
   onOpenFile,
+  defaultCollapsed = false,
 }: {
   thread: ConsultThread | null;
   detail: ConsultCaseDetail | null;
   brief: ConsultBrief | null;
   loading: boolean;
   onOpenFile: (path: string) => void;
+  /**
+   * Start collapsed. The mobile shell opens the answer as a single header row:
+   * the phone's composer is tall, so a 34vh answer pane leaves the transcript
+   * almost no room. The reader taps "Show" when they want the substance.
+   */
+  defaultCollapsed?: boolean;
 }) {
   const meta = detail?.case;
   const sources = brief?.sources ?? [];
   const askSources = useMemo(() => toAskSources(sources), [sources]);
+  const [collapsed, setCollapsed] = useState(defaultCollapsed);
 
   // The applied answer wins; the newest advice brief is the fallback so a case
   // that has not been applied yet still shows its substance.
@@ -143,74 +158,91 @@ export function ConsultAnswer({
   const casePath = detail?.casePath?.replace(/\/+$/, "") ?? "";
 
   return (
-    <div
-      data-testid="consult-answer"
-      className="flex flex-col gap-4 border-b pb-4"
-    >
-      {/* ------------------------------------------------------ case header */}
-      <div className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-2">
+    <div data-testid="consult-answer" className="flex flex-col">
+      {/* ------------------------------------------------------ sticky header */}
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b bg-background/95 px-3 py-2 backdrop-blur">
+        <div className="flex min-w-0 items-center gap-2">
           <span
             data-testid="consult-case-summary"
-            className="text-base font-semibold"
+            className="truncate text-sm font-semibold"
           >
             {thread ? consultThreadTitle(thread) : "No case selected"}
           </span>
           {meta?.status && (
-            <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+            <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
               {meta.status}
             </span>
           )}
         </div>
-        <div className="text-xs text-muted-foreground">
-          {jurisdictions}
-          {meta?.opened ? ` · opened ${meta.opened}` : ""}
-          {` · ${consultArtifactCount(detail)} artifacts`}
+        <div className="flex shrink-0 items-center gap-2">
+          {casePath && (
+            <button
+              type="button"
+              data-testid="consult-open-files"
+              className="text-xs text-muted-foreground underline decoration-dotted hover:text-foreground"
+              onClick={() => onOpenFile(`${casePath}/case.md`)}
+            >
+              Open case.md
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="consult-answer-toggle"
+            aria-expanded={!collapsed}
+            className="flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+            onClick={() => setCollapsed((value) => !value)}
+          >
+            {collapsed ? (
+              <>
+                <ChevronDown className="size-3.5" />
+                Show answer
+              </>
+            ) : (
+              <>
+                <ChevronUp className="size-3.5" />
+                Hide
+              </>
+            )}
+          </button>
         </div>
       </div>
 
-      {/* ---------------------------------------------------------- answer */}
-      {loading && !answer ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
-          Loading the answer…
-        </div>
-      ) : answer ? (
-        <div className="flex flex-col gap-2">
-          <div data-testid="consult-answer-markdown" data-chat-body="">
-            <MarkdownBubble
-              content={preprocessAskCitations(answer)}
-              components={components}
-            />
+      {!collapsed && (
+        <div className="flex flex-col gap-4 px-3 py-3">
+          <div className="text-xs text-muted-foreground">
+            {jurisdictions}
+            {meta?.opened ? ` · opened ${meta.opened}` : ""}
+            {` · ${consultArtifactCount(detail)} artifacts`}
           </div>
-        </div>
-      ) : (
-        <div className="text-sm text-muted-foreground">
-          No answer filed yet. The brief lands here when the consult reports back.
-        </div>
-      )}
 
-      {/* --------------------------------------------------------- sources */}
-      {askSources.length > 0 && (
-        <div className="flex flex-col gap-2" data-testid="consult-sources">
-          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-            Sources ({askSources.length})
-          </h3>
-          <AskSources sources={askSources} />
-        </div>
-      )}
+          {/* -------------------------------------------------------- answer */}
+          {loading && !answer ? (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+              Loading the answer…
+            </div>
+          ) : answer ? (
+            <div data-testid="consult-answer-markdown" data-chat-body="">
+              <MarkdownBubble
+                content={preprocessAskCitations(answer)}
+                components={components}
+              />
+            </div>
+          ) : (
+            <div className="text-sm text-muted-foreground">
+              No answer filed yet. The brief lands here when the consult reports back.
+            </div>
+          )}
 
-      {/* --------------------------------------------------- open case file */}
-      {casePath && (
-        <div className="flex justify-end">
-          <button
-            type="button"
-            data-testid="consult-open-files"
-            className="text-xs text-muted-foreground underline decoration-dotted hover:text-foreground"
-            onClick={() => onOpenFile(`${casePath}/case.md`)}
-          >
-            Open case.md
-          </button>
+          {/* ------------------------------------------------------- sources */}
+          {askSources.length > 0 && (
+            <div className="flex flex-col gap-2" data-testid="consult-sources">
+              <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                Sources ({askSources.length})
+              </h3>
+              <AskSources sources={askSources} />
+            </div>
+          )}
         </div>
       )}
     </div>

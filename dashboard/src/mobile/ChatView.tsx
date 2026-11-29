@@ -15,7 +15,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -98,7 +97,6 @@ export function ChatView({
   onFollowUpSeedConsumed,
   onOpenSessions,
   onBrowseFiles,
-  footer = null,
 }: {
   messages: ChatMessage[];
   streaming: boolean;
@@ -125,12 +123,6 @@ export function ChatView({
   onOpenSessions?: () => void;
   /** Switch to the Files tab (spec §A). */
   onBrowseFiles?: () => void;
-  /**
-   * Content rendered at the bottom of the transcript, inside the scroll area
-   * so it scrolls with the messages. The Consult tab uses this for the case
-   * answer — after the dispatch messages and the acknowledgement.
-   */
-  footer?: ReactNode;
 }) {
   const [input, setInput] = useState("");
   const [composerPreview, setComposerPreview] = useState(false);
@@ -508,7 +500,6 @@ export function ChatView({
               "Sarathy is responding…". Both SPAs render the same component off
               the same `deriveLiveTurnStatus` (spec 134 §B). */}
             {streaming && liveStatus && <LiveStatus {...liveStatus} />}
-            {footer}
           </div>
           <JumpToLatest
             show={showJump}

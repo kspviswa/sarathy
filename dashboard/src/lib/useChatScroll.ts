@@ -216,6 +216,33 @@ export function useChatScroll(
     seenCountRef.current = messages.length;
   }, [messages, streaming, scrollRef]);
 
+  /**
+   * Re-pin on RESIZE while the reader is at the bottom.
+   *
+   * The auto-follow effect above runs once per render, and that is not enough:
+   * content can grow AFTER the render that added it (markdown, images, an async
+   * brief) and the viewport can SHRINK when a sibling pane loads beside it. Both
+   * leave the transcript short of the bottom, so the newest message sits below
+   * the fold and looks like it never arrived — the exact "my reply doesn't show"
+   * report on the Consult tab (2026-11-29). A ResizeObserver on the container and
+   * its content closes that gap; it only acts while the reader is pinned, so it
+   * never yanks a reader who has scrolled up into history.
+   */
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const repin = () => {
+      if (!nearBottomRef.current) return;
+      el.scrollTop = el.scrollHeight;
+      lastTopRef.current = el.scrollTop;
+    };
+    const observer = new ResizeObserver(repin);
+    observer.observe(el);
+    const content = el.firstElementChild;
+    if (content) observer.observe(content);
+    return () => observer.disconnect();
+  }, [scrollRef]);
+
   return { showJump, newCount, jumpToLatest, isNearBottom, onScroll };
 }
 

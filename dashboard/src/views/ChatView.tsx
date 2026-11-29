@@ -14,7 +14,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
   type RefObject,
 } from "react";
 import ReactMarkdown from "react-markdown";
@@ -291,7 +290,6 @@ export function ChatView({
   messagesRef,
   followUpSeed = null,
   onFollowUpSeedConsumed,
-  footer = null,
 }: {
   messages: ChatMessage[];
   streaming: boolean;
@@ -320,13 +318,6 @@ export function ChatView({
   followUpSeed?: { text: string; nonce: number; draft?: string } | null;
   /** Called once a `followUpSeed` has been applied, so the owner can clear it. */
   onFollowUpSeedConsumed?: () => void;
-  /**
-   * Content rendered at the bottom of the transcript, inside the scroll area
-   * so it scrolls with the messages. The Consult tab uses this for the case
-   * answer — after the dispatch messages and the acknowledgement, so the
-   * thread reads in order: case opened → ack → the applied answer.
-   */
-  footer?: ReactNode;
 }) {
   const [input, setInput] = useState("");
   const [composerPreview, setComposerPreview] = useState(false);
@@ -1063,7 +1054,6 @@ export function ChatView({
                mobile; the decision lives in `deriveLiveTurnStatus`. */
               <LiveStatus {...liveStatus} elapsedMs={elapsed} />
             )}
-            {footer}
           </div>
           <JumpToLatest
             show={showJump}

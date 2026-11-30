@@ -16,6 +16,10 @@ function initialize(theme: DiagramTheme): void {
     startOnLoad: false,
     securityLevel: "strict",
     theme,
+    // Excalidraw-style sketch strokes. `handDrawnSeed` keeps the wobble stable
+    // across re-renders so the diagram does not jitter on every theme change.
+    look: "handDrawn",
+    handDrawnSeed: 1,
     fontFamily: "inherit",
     flowchart: { htmlLabels: false, curve: "basis" },
     maxTextSize: 50000,

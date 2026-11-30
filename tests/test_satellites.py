@@ -8,7 +8,6 @@ import math
 import struct
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
 from aiohttp import web
@@ -16,16 +15,16 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from sarathy.agent.tools.base import Tool
 from sarathy.agent.tools.registry import ToolRegistry
-from sarathy.bus.events import InboundMessage, OutboundMessage
+from sarathy.bus.events import OutboundMessage
 from sarathy.bus.queue import MessageBus
 from sarathy.channels.satellites import (
     SatellitesChannel,
     ip_allowed,
     mint_wake_id,
+    split_radio_marker,
 )
 from sarathy.config.schema import Config, SatellitesConfig
 from sarathy.session.manager import SessionManager
-
 
 # ---------------------------------------------------------------------------
 # helpers
@@ -929,3 +928,153 @@ async def test_stream_pcm_stops_when_turn_closes(tmp_path):
     # 100 ms chunks at 24 kHz => 20 chunks for 2 s. We must stop at 2.
     assert len(sent) == 2, len(sent)
     assert sum(len(c) for c in sent) < len(pcm)
+
+
+# ---------------------------------------------------------------------------
+# live radio (spec 198)
+# ---------------------------------------------------------------------------
+
+
+def test_split_radio_marker():
+    assert split_radio_marker("Here you go sir, playing RADIO tamil") == (
+        "Here you go sir, playing",
+        "tamil",
+    )
+    # Trailing punctuation and whitespace are trimmed from the query.
+    assert split_radio_marker("On it RADIO air madurai!!!") == (
+        "On it",
+        "air madurai",
+    )
+    # Empty lead-in is allowed; the channel supplies a default.
+    assert split_radio_marker("RADIO hindi") == ("", "hindi")
+    # No marker → None. Lowercase is not the marker.
+    assert split_radio_marker("playing radio tamil") is None
+    assert split_radio_marker("") is None
+
+
+@pytest.mark.asyncio
+async def test_stream_radio_aborts_when_turn_closes(tmp_path, monkeypatch):
+    """_stream_radio stops within one chunk when the turn closes mid-stream."""
+    channel, _bus, _sm = _make_channel(tmp_path)
+    sent: list[bytes] = []
+
+    class _FakeStdout:
+        def __init__(self, data: bytes):
+            self._data = data
+            self._pos = 0
+
+        async def read(self, n: int) -> bytes:
+            chunk = self._data[self._pos : self._pos + n]
+            self._pos += len(chunk)
+            return chunk
+
+    class _FakeProc:
+        def __init__(self, data: bytes):
+            self.stdout = _FakeStdout(data)
+            self.returncode = None
+            self.killed = False
+            self.waited = False
+
+        def kill(self) -> None:
+            self.killed = True
+            self.returncode = -9
+
+        async def wait(self) -> int:
+            self.waited = True
+            return self.returncode
+
+    proc = _FakeProc(b"\x00\x01" * 400_000)  # long live byte stream
+
+    async def fake_spawn(*args, **kwargs):
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_spawn)
+
+    turn = SimpleNamespace(closed=False)
+
+    async def send_bytes(chunk: bytes) -> None:
+        sent.append(chunk)
+        if len(sent) == 2:
+            turn.closed = True  # simulate the stop arriving mid-stream
+
+    turn.ws = SimpleNamespace(closed=False, send_bytes=send_bytes)
+    got_audio = await channel._stream_radio(turn, "http://example/stream")
+
+    assert got_audio is True
+    assert len(sent) == 2, len(sent)
+    assert sum(len(c) for c in sent) < 800_000
+    assert proc.killed is True
+    assert proc.waited is True
+
+
+@pytest.mark.asyncio
+async def test_radio_resolution_failure_speaks_fallback(tmp_path, monkeypatch):
+    """A failed resolve speaks the fallback sentence and does not raise."""
+    channel, bus, _sm = _make_channel(tmp_path)
+    monkeypatch.setattr(channel, "_resolve_radio", lambda query: None)
+    client = await _start_client(channel)
+    try:
+        ws, chat_id = await _open_live_turn(channel, bus, client, device_id="r1")
+        try:
+            await channel.send(_out(channel, chat_id, "RADIO tamil", _final=True))
+            frames = await _collect_until_idle(ws)
+            texts = _sentence_texts(frames)
+            assert "Sorry, I couldn't find that station." in texts
+            assert any(f.get("type") == "tts.done" for f in frames)
+        finally:
+            await ws.close()
+    finally:
+        await client.close()
+        await channel.stop()
+
+
+@pytest.mark.asyncio
+async def test_final_radio_marker_routes_to_radio(tmp_path, monkeypatch):
+    """A final RADIO frame announces the station and streams, never TTS-ing the marker."""
+    channel, bus, _sm = _make_channel(tmp_path)
+    station = {
+        "name": "Tamil FM",
+        "url": "http://example/tamil",
+        "country": "India",
+        "codec": "MP3",
+        "bitrate": 128,
+        "tags": "tamil",
+    }
+    streamed: list[str] = []
+
+    monkeypatch.setattr(channel, "_resolve_radio", lambda query: station)
+
+    async def fake_stream(turn, url):
+        streamed.append(url)
+        return True
+
+    monkeypatch.setattr(channel, "_stream_radio", fake_stream)
+    client = await _start_client(channel)
+    try:
+        ws, chat_id = await _open_live_turn(channel, bus, client, device_id="r2")
+        try:
+            reply = "Here you go sir, playing RADIO tamil"
+            # A progress frame carrying the marker is held, not spoken.
+            await channel.send(_out(channel, chat_id, reply, _progress=True))
+            held: list[dict] = []
+            try:
+                while True:
+                    msg = await asyncio.wait_for(ws.receive(), timeout=0.2)
+                    if msg.type.name == "TEXT":
+                        held.append(json.loads(msg.data))
+            except asyncio.TimeoutError:
+                pass
+            assert not [f for f in held if f.get("type") == "tts.sentence"]
+
+            await channel.send(_out(channel, chat_id, reply, _final=True))
+            frames = await _collect_until_idle(ws)
+            texts = _sentence_texts(frames)
+            assert texts == ["Here you go sir, playing Tamil FM."]
+            assert not any("RADIO" in t for t in texts)
+            assert streamed == ["http://example/tamil"]
+            assert any(f.get("type") == "tts.done" for f in frames)
+        finally:
+            await ws.close()
+    finally:
+        await client.close()
+        await channel.stop()

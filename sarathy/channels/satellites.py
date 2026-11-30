@@ -39,6 +39,10 @@ BYTES_PER_SAMPLE = 2
 CHUNK_MS = 100
 CHUNK_BYTES = TTS_SR * BYTES_PER_SAMPLE * CHUNK_MS // 1000  # 100 ms @ 24 kHz
 _TTS_SCRIPT = Path.home() / ".sarathy" / "workspace" / "voice" / "tts.sh"
+_RADIO_SCRIPT = (
+    Path.home() / ".sarathy" / "workspace" / "scripts" / "radio-stream.py"
+)
+RADIO_MARKER = "RADIO "
 
 _EMPTY_TRANSCRIPT = re.compile(r"^[\W_\s]*$")
 
@@ -113,6 +117,24 @@ def is_stop_intent(text: str) -> bool:
     """True when the transcript is a plain request to stop playback."""
     t = " ".join((text or "").lower().replace("\u2019", "'").split())
     return t.strip(" .!?,") in _STOP_PHRASES
+
+
+def split_radio_marker(text: str) -> tuple[str, str] | None:
+    """Split ``<lead-in> RADIO <query>`` into ``(lead_in, query)``.
+
+    The marker is literal, uppercase and includes its trailing space, so it is
+    never spoken aloud. The query is trimmed of surrounding whitespace and
+    trailing punctuation. Returns ``None`` when no marker is present.
+    """
+    if not text:
+        return None
+    idx = text.find(RADIO_MARKER)
+    if idx < 0:
+        return None
+    lead_in = text[:idx].strip()
+    query = text[idx + len(RADIO_MARKER) :].strip()
+    query = query.rstrip(" \t\r\n.,!?;:")
+    return lead_in, query.strip()
 
 
 def pop_complete_sentences(buf: str) -> tuple[list[str], str]:
@@ -450,6 +472,136 @@ class SatellitesChannel(BaseChannel):
         if rest.strip():
             await self._speak_sentence(turn, rest.strip())
 
+    # ------------------------------------------------------------------ radio
+
+    def _resolve_radio(self, query: str) -> dict | None:
+        """Resolve a radio query via the workspace CLI (blocking, for a thread)."""
+        import os
+        import subprocess
+
+        script = Path(
+            os.environ.get("SARATHY_RADIO_SCRIPT") or str(_RADIO_SCRIPT)
+        ).expanduser()
+        try:
+            proc = subprocess.run(
+                [str(script), "resolve", "--query", query, "--json"],
+                capture_output=True,
+                check=False,
+                timeout=20,
+            )
+        except Exception as e:
+            logger.warning("Satellites: radio resolve failed ({}): {}", query, e)
+            return None
+        if proc.returncode != 0:
+            err = proc.stderr.decode("utf-8", "replace").strip()
+            logger.warning(
+                "Satellites: radio resolve {} exited {}: {}",
+                query,
+                proc.returncode,
+                err[:300],
+            )
+            return None
+        try:
+            data = json.loads(proc.stdout.decode("utf-8", "replace") or "{}")
+        except json.JSONDecodeError:
+            logger.warning("Satellites: radio resolve returned invalid JSON")
+            return None
+        if not isinstance(data, dict) or not data.get("url"):
+            return None
+        return data
+
+    async def _stream_radio(self, turn: _LiveTurn, url: str) -> bool:
+        """Stream a live station as raw PCM until stopped or the safety cap hits.
+
+        Unlike ``_stream_pcm`` the source never ends, so ffmpeg's stdout is
+        pulled chunk-by-chunk and the turn is checked before every send. On
+        break/exception the process is killed and awaited (no zombie). Returns
+        True when at least one chunk reached the device.
+        """
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "ffmpeg",
+                "-nostdin",
+                "-v",
+                "error",
+                "-i",
+                url,
+                "-f",
+                "s16le",
+                "-acodec",
+                "pcm_s16le",
+                "-ar",
+                str(TTS_SR),
+                "-ac",
+                "1",
+                "-",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+        except Exception as e:
+            logger.warning("Satellites: ffmpeg radio spawn failed: {}", e)
+            return False
+
+        got_audio = False
+        started = time.monotonic()
+        try:
+            while True:
+                if turn.closed or turn.ws.closed:
+                    break
+                if time.monotonic() - started >= self.config.max_radio_s:
+                    logger.info(
+                        "Satellites: radio safety cap ({}s) reached",
+                        self.config.max_radio_s,
+                    )
+                    break
+                try:
+                    chunk = await asyncio.wait_for(
+                        proc.stdout.read(CHUNK_BYTES), timeout=5.0
+                    )
+                except asyncio.TimeoutError:
+                    continue
+                if not chunk:
+                    break
+                if turn.closed or turn.ws.closed:
+                    break
+                await turn.ws.send_bytes(chunk)
+                got_audio = True
+        except Exception as e:
+            logger.warning("Satellites: radio stream error: {}", e)
+        finally:
+            try:
+                if proc.returncode is None:
+                    proc.kill()
+            except ProcessLookupError:
+                pass
+            try:
+                await proc.wait()
+            except Exception:
+                pass
+        return got_audio
+
+    async def _handle_radio(
+        self, turn: _LiveTurn, lead_in: str, query: str
+    ) -> None:
+        """Resolve, announce, then stream a live station (or speak fallback)."""
+        station = await asyncio.to_thread(self._resolve_radio, query)
+        if not station or not station.get("url"):
+            await self._speak_sentence(
+                turn, "Sorry, I couldn't find that station."
+            )
+            return
+        name = (station.get("name") or "").strip()
+        lead = lead_in.strip() or "Here you go sir, playing"
+        announce = f"{lead} {name}." if name else f"{lead}."
+        await self._speak_sentence(turn, " ".join(announce.split()))
+        if turn.closed or turn.ws.closed:
+            return
+        got_audio = await self._stream_radio(turn, station["url"])
+        if not got_audio and not turn.closed and not turn.ws.closed:
+            await self._speak_sentence(
+                turn, "Sorry, I couldn't find that station."
+            )
+
     async def _speak_new_from_buf(self, turn: _LiveTurn, *, final: bool = False) -> None:
         """Speak only the unspoken tail of the accumulated buffer.
 
@@ -569,10 +721,18 @@ class SatellitesChannel(BaseChannel):
             return
 
         content = msg.content or ""
+        radio = split_radio_marker(content)
         async with turn.lock:
             if turn.closed:
                 return
             if meta.get("_final"):
+                # A radio request is resolved/streamed by the channel; the
+                # marker is never spoken. It only takes effect on the final
+                # frame so streaming prose cannot start playback early.
+                if radio is not None:
+                    await self._handle_radio(turn, radio[0], radio[1])
+                    await self._finish_turn(turn)
+                    return
                 # Full final answer — speak only what streaming has not already
                 # covered (spoken_chars offset into the accumulated prefix).
                 if content.strip():
@@ -584,6 +744,9 @@ class SatellitesChannel(BaseChannel):
                 return
 
             if meta.get("_seal"):
+                # A held radio marker must not be read aloud.
+                if radio is not None:
+                    return
                 # One-shot prose bubble (emitted before a tool call). Speak the
                 # whole block once, then reset offsets so a later `_final` that
                 # happens to share a prefix cannot be consumed by seal's offset.
@@ -595,12 +758,20 @@ class SatellitesChannel(BaseChannel):
                 return
 
             if meta.get("_progress"):
+                # Progress frames carrying a radio marker are held, not spoken:
+                # the final frame owns the whole lead-in + station announcement.
+                if radio is not None:
+                    return
                 # Accumulated prefix of the growing reply.
                 turn.buf = content
                 await self._speak_new_from_buf(turn, final=False)
                 return
 
             # Bare outbound (no progress/final flags) — treat as final answer.
+            if radio is not None:
+                await self._handle_radio(turn, radio[0], radio[1])
+                await self._finish_turn(turn)
+                return
             if content.strip():
                 turn.buf = content
                 await self._speak_new_from_buf(turn, final=True)

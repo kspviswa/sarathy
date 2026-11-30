@@ -120,6 +120,8 @@ class SatellitesConfig(Base):
     max_concurrent: int = 2
     rate_limit_per_min: int = 20
     streaming: bool = True  # Stream sentence-level TTS as the reply grows
+    # Hard ceiling for a live radio stream, even if the user never stops it.
+    max_radio_s: int = 3600
     allowed_tools: list[str] = Field(default_factory=_default_satellites_allowed_tools)
 
 

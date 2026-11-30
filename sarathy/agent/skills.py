@@ -171,8 +171,7 @@ class SkillsLoader:
         lines = [f'<skills count="{len(all_skills)}">']
         for category in sorted(groups):
             group = groups[category]
-            best_desc = max(group["descriptions"], key=len)
-            desc = escape_xml(self._first_sentence(best_desc))
+            desc = escape_xml(self._category_description(group["descriptions"]))
             available = group["available"]
             available_attr = str(available) if available else "false"
             members = escape_xml(", ".join(group["members"]))
@@ -187,8 +186,41 @@ class SkillsLoader:
 
         return "\n".join(lines)
 
+    _CATEGORY_DESC_MAX_CHARS = 300
+
+    def _category_description(self, descriptions: list[str]) -> str:
+        """One-line description for a category block.
+
+        A single-member category uses that member's first sentence. A
+        multi-member category concatenates EVERY member's first sentence, so a
+        longer sibling description can never hide another member's capability.
+
+        This is the fix for a real failure (2026-11-30): the ``music`` category
+        reported only ``music-download``'s description — "Download audio from a
+        YouTube URL…" — because it was the longest. The agent therefore never
+        learned that ``music-streaming`` handles "play music" and "play radio",
+        so "play some Tamil radio" produced no marker and a refusal. Picking the
+        longest description is a bug, not a summary.
+        """
+        raw = [d for d in descriptions if d]
+        if not raw:
+            return ""
+        if len(raw) == 1:
+            return self._first_sentence(raw[0])
+        cap = self._CATEGORY_DESC_MAX_CHARS
+        # Share the budget fairly so no member is starved by a verbose sibling.
+        per_part = max(80, cap // len(raw))
+        parts = [self._first_sentence(d, per_part) for d in raw]
+        parts = [p for p in parts if p]
+        joined = " ".join(parts)
+        if len(joined) <= cap:
+            return joined
+        cut = joined[:cap]
+        space = cut.rfind(" ")
+        return (cut[:space] if space > 0 else cut).rstrip() + "…"
+
     @staticmethod
-    def _first_sentence(text: str) -> str:
+    def _first_sentence(text: str, max_chars: int | None = None) -> str:
         """Collapse a description to a single line, first sentence, ≤120 chars."""
         if not text:
             return ""
@@ -199,7 +231,15 @@ class SkillsLoader:
             if idx > 0:
                 sentence = one_line[: idx + 1]
                 break
-        return sentence[: SkillsLoader._SENTENCE_MAX_CHARS].strip()
+        cap = max_chars or SkillsLoader._SENTENCE_MAX_CHARS
+        if len(sentence) > cap:
+            # Cut on a word boundary — a hard slice lands mid-word and turns
+            # "MUSICPLAY" into "MUSICP", which reads as a different marker.
+            sentence = sentence[:cap]
+            space = sentence.rfind(" ")
+            if space > 0:
+                sentence = sentence[:space]
+        return sentence.strip()
 
     def _skill_category(self, name: str) -> str:
         """Category for a skill: frontmatter/sarathy `category`, else first '-' token."""

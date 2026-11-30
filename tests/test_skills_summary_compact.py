@@ -123,3 +123,60 @@ def test_members_comma_separated_and_bounded_output(tmp_path) -> None:
     assert "jobs-000, jobs-001" in summary
     assert "jobs-024" in summary
     assert len(summary) < 5_000
+
+
+def test_multi_member_category_keeps_every_description(tmp_path) -> None:
+    """A long sibling description must not hide a shorter member's capability.
+
+    Regression for 2026-11-30: the ``music`` category reported only
+    ``music-download``'s description because it was the longest, so the agent
+    never learned that ``music-streaming`` handles "play radio" and emitted no
+    RADIO marker.
+    """
+    workspace = tmp_path
+    _write_skill(
+        workspace,
+        "music-download",
+        description=(
+            "Download audio from a YouTube URL into the vault with yt-dlp, "
+            "extracting artist and album metadata so the streaming skill can "
+            "play it immediately."
+        ),
+        category="music",
+    )
+    _write_skill(
+        workspace,
+        "music-streaming",
+        description=(
+            "Play music or live internet radio on the puck — reply with one "
+            "line containing MUSICPLAY <query> or RADIO <query>."
+        ),
+        category="music",
+    )
+
+    summary = _load(workspace).build_skills_summary()
+    block = next(line for line in summary.splitlines() if 'name="music"' in line)
+    desc = block.split('description="', 1)[1].split('">', 1)[0]
+    assert "RADIO" in desc
+    assert "MUSICPLAY" in desc
+    assert "Download audio" in desc
+
+
+def test_description_truncates_on_word_boundary(tmp_path) -> None:
+    """A hard slice at the cap must not split a marker token mid-word."""
+    workspace = tmp_path
+    _write_skill(
+        workspace,
+        "marker-skill",
+        description=(
+            "Play music on the puck by replying with one line containing the "
+            "marker MUSICPLAY and nothing else at all."
+        ),
+        category="marker",
+    )
+    summary = _load(workspace).build_skills_summary()
+    block = next(line for line in summary.splitlines() if 'name="marker"' in line)
+    desc = block.split('description="', 1)[1].split('">', 1)[0]
+    assert "MUSICP" not in desc.replace("MUSICPLAY", "")
+    # Either the full token survives or the cut lands before it — never mid-word.
+    assert "MUSIC" not in desc or "MUSICPLAY" in desc

@@ -54,7 +54,17 @@ short sentences of plain prose. No markdown, no bullet lists, no URLs, no code
 blocks. Lead with the answer; add detail only if asked. If the question is
 genuinely ambiguous, ask one short clarifying question instead of guessing.
 Never mention tools, files, or that you are an AI assistant.
-Do not emit a <topic> marker."""
+Do not emit a <topic> marker.
+
+# Playback on this speaker
+
+If the user asks to play music or a radio station, reply with ONE line of RJ
+patter ending in either `MUSICPLAY <query>` or `RADIO <query>` — for example
+"Right away sir, spinning up MUSICPLAY bohemian rhapsody" or "Of course sir,
+tuning in RADIO tamil". The channel plays the audio; you never do. Use
+`RADIO <query>` for live stations (a language, a city, a station name). Never
+say you cannot control the speaker — the marker IS the control. Detail lives
+in the `music-streaming` skill."""
 
 # Fraction of the model context reserved for conversation history (the rest is
 # system prompt + tool definitions). Used by the history trimmer on every turn.

@@ -3444,6 +3444,7 @@ class DashboardChannel(BaseChannel):
                 self._inbound(
                     (
                         f"[consult dispatch] Case {key} is open from the dashboard. "
+                        f"Raw question + facts: {payload.get('casePath') or key}/case.md. "
                         f"Author the PUBLIC-ONLY spec yourself per the "
                         f"persona-consult-dispatch skill — no names, places, amounts, "
                         f"employers, account types or family details. Read the raw "

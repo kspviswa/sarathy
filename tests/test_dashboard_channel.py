@@ -176,6 +176,53 @@ async def test_chat_publishes_to_bus(tmp_path) -> None:
         assert msg.session_key == "dashboard:console"
 
 
+@pytest.mark.asyncio
+async def test_consult_create_hands_off_to_sarathy(tmp_path) -> None:
+    """The dashboard opens the private case and wakes Sarathy — it never renders
+    a spec from the raw question. The response is a drafting ack, and the inbound
+    carries the raw question into the consult thread."""
+    client, channel = await _authed_client(tmp_path)
+    workspace = Path(channel.session_manager.workspace)
+    persona_dir = workspace / "personas" / "wealth-manager"
+    persona_dir.mkdir(parents=True)
+    (persona_dir / "PERSONA.md").write_text("# Wealth Manager\n", encoding="utf-8")
+
+    calls: list[tuple[str, ...]] = []
+
+    async def fake_run(name: str, *args: str):
+        calls.append((name, *args))
+        return {"key": "consult:wealth-manager/2026-raw", "caseId": "2026-raw", "needsAuthoring": True}, None
+
+    channel._run_consult_script = fake_run  # type: ignore[assignment]
+
+    async with client:
+        token = await _pair(client)
+        resp = await client.post(
+            "/api/consult/create",
+            json={
+                "persona": "wealth-manager",
+                "question": "How should Viswa buy a Nilgiris home with 1.5Cr?",
+                "jurisdictions": ["CA", "IN"],
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resp.status == 200
+        body = await resp.json()
+        assert body["status"] == "drafting"
+        assert body["key"] == "consult:wealth-manager/2026-raw"
+
+        # The script was called in case-only mode — no dispatch from the API.
+        assert calls and calls[0][0] == "consult_create.py"
+        assert "--case-only" in calls[0]
+
+        msg = await asyncio_wait(channel)
+        assert msg.session_key == "consult:wealth-manager/2026-raw"
+        assert "PUBLIC-ONLY" in msg.content
+        # The note points at the private case file; it does not paste the raw
+        # question into the transcript.
+        assert "case.md" in msg.content
+
+
 async def asyncio_wait(channel):
     import asyncio
 

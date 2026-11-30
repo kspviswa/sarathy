@@ -1,6 +1,0 @@
-import{c as t}from"./openuiRenderer-BQEda0Qn.js";import"./index-DNjzIBR9.js";import"./isSymbol-qHNDJudD.js";import"./toNumber-DyWmS5Wi.js";import"./d3-path-DV-qgoyM.js";import"./d3-scale-DdxdZgPI.js";/**
- * @license lucide-react v0.562.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */const a=[["path",{d:"M12 5H6a2 2 0 0 0-2 2v3",key:"l96uqu"}],["path",{d:"m9 8 3-3-3-3",key:"1gzgc3"}],["path",{d:"M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2",key:"1w2k5h"}]],m=t("rotate-cw-square",a);export{a as __iconNode,m as default};

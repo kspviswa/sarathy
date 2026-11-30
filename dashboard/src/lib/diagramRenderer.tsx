@@ -26,6 +26,36 @@ function initialize(theme: DiagramTheme): void {
 
 initialize(currentTheme());
 
+/**
+ * Scale the rendered SVG to the space it actually has.
+ *
+ * Mermaid emits `width="100%"` plus an inline `max-width` equal to the diagram's
+ * natural width. In a wide chat bubble that is fine, but our CSS used to force
+ * `max-width: 100% !important`, which stretched a tall flowchart to the full
+ * bubble width — 360×1678 became 1200×5593. Here we size the SVG explicitly:
+ * fit both dimensions when that stays readable, otherwise fit the width and let
+ * the container scroll vertically. Re-run on resize so the zoom follows the
+ * window.
+ */
+function fitSvg(svg: SVGSVGElement, container: HTMLElement): void {
+  const vb = svg.viewBox.baseVal;
+  if (!vb || !vb.width || !vb.height) return;
+
+  const maxW = Math.max(container.clientWidth - 20, 120);
+  const maxH = Math.max(window.innerHeight * 0.7, 240);
+  const fitW = maxW / vb.width;
+  const fitH = maxH / vb.height;
+
+  // Prefer a fit that shows the whole diagram; never upscale past natural size.
+  let scale = Math.min(fitW, fitH, 1);
+  // If fitting both would make the text unreadable, fit the width and scroll.
+  if (scale < 0.5) scale = Math.min(fitW, 1);
+
+  svg.style.maxWidth = "none";
+  svg.setAttribute("width", String(Math.round(vb.width * scale)));
+  svg.setAttribute("height", String(Math.round(vb.height * scale)));
+}
+
 export default function DiagramRenderer({ source }: { source: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const rawId = useId();
@@ -44,6 +74,22 @@ export default function DiagramRenderer({ source }: { source: string }) {
       attributeFilter: ["class"],
     });
     return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const refit = () => {
+      const svg = container.firstElementChild as SVGSVGElement | null;
+      if (svg) fitSvg(svg, container);
+    };
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(refit);
+    observer?.observe(container);
+    window.addEventListener("resize", refit);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", refit);
+    };
   }, []);
 
   useEffect(() => {
@@ -66,7 +112,11 @@ export default function DiagramRenderer({ source }: { source: string }) {
       .then((result) => {
         if (cancelled || !containerRef.current) return;
         containerRef.current.innerHTML = result.svg;
-        containerRef.current.firstElementChild?.classList.add("mermaid-svg");
+        const svg = containerRef.current.firstElementChild as SVGSVGElement | null;
+        if (svg) {
+          svg.classList.add("mermaid-svg");
+          fitSvg(svg, containerRef.current);
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -98,7 +148,7 @@ export default function DiagramRenderer({ source }: { source: string }) {
       data-testid="mermaid-diagram"
       role="img"
       aria-label="Diagram"
-      className="my-2 w-full max-w-full min-w-0 overflow-x-auto rounded-lg border border-border bg-card p-2"
+      className="my-2 max-h-[70vh] w-full max-w-full min-w-0 overflow-auto rounded-lg border border-border bg-card p-2"
     />
   );
 }

@@ -1,6 +1,0 @@
-import{c as o}from"./openuiRenderer-BQEda0Qn.js";import"./index-DNjzIBR9.js";import"./isSymbol-qHNDJudD.js";import"./toNumber-DyWmS5Wi.js";import"./d3-path-DV-qgoyM.js";import"./d3-scale-DdxdZgPI.js";/**
- * @license lucide-react v0.562.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */const c=[["path",{d:"M12 6v6l2-4",key:"miptyd"}],["circle",{cx:"12",cy:"12",r:"10",key:"1mglay"}]],a=o("clock-1",c);export{c as __iconNode,a as default};

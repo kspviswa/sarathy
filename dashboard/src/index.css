@@ -319,8 +319,8 @@
 }
 .mermaid-svg {
   display: block;
-  max-width: 100% !important;
-  height: auto !important;
+  height: auto;
+  margin-inline: auto;
 }
 .md table {
   @apply my-2 w-full border-collapse text-sm;

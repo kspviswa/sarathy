@@ -18,6 +18,9 @@ function initialize(theme: DiagramTheme): void {
     theme,
     // Excalidraw-style sketch strokes. `handDrawnSeed` keeps the wobble stable
     // across re-renders so the diagram does not jitter on every theme change.
+    // Per-diagram override: a `%%{init: {"look": "classic"}}%%` line in the
+    // source switches that one diagram to the standard style — Mermaid merges
+    // init directives over this global config, so no extra plumbing is needed.
     look: "handDrawn",
     handDrawnSeed: 1,
     fontFamily: "inherit",

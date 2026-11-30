@@ -18,6 +18,12 @@ describe("dashboard prompt advertises both primitives", () => {
     expect(prompt).toContain("Mermaid v12");
   });
 
+  it("documents the per-diagram style directive", () => {
+    const prompt = readFileSync(PROMPT_PATH, "utf8");
+    expect(prompt).toContain('%%{init: {"look": "classic"}}%%');
+    expect(prompt).toContain('%%{init: {"look": "handDrawn"}}%%');
+  });
+
   it("the Python prompt loader serves the generated text", () => {
     const venvPython = join(REPO, ".venv/bin/python");
     const python = existsSync(venvPython) ? venvPython : "python3";

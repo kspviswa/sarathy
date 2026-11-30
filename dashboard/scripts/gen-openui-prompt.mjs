@@ -50,6 +50,13 @@ gantt, architecture). It renders as a native diagram beneath your prose. Use it
 when a structure or flow is clearer as a diagram than as words or a table. Do
 NOT wrap mermaid inside an openui-lang block: the two fences are separate.
 
+Diagrams render hand-drawn (Excalidraw-style) by default. To switch a single
+diagram to the clean/standard style, put \`%%{init: {"look": "classic"}}%%\` as
+the FIRST line inside the mermaid fence. To force hand-drawn explicitly, use
+\`%%{init: {"look": "handDrawn"}}%%\`. Pick per diagram from the user's request;
+if they say "standard" or "clean", emit classic; if they say "hand-drawn" or
+"sketch", emit handDrawn or leave the default.
+
 Emit a block ONLY when it clearly helps. A plain conversational answer needs no
 block. Never invent component names.`;
 

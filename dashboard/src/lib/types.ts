@@ -191,6 +191,33 @@ export interface SessionDetail {
   turn?: TurnBlock;
 }
 
+/** Comparable summary of one message list, used for cache/disk drift. */
+export interface SessionFingerprint {
+  count: number;
+  lastRole: string | null;
+  lastContent: string;
+  lastTimestamp: string | null;
+}
+
+/**
+ * Cache/disk drift report for one session (`GET /api/session/drift`).
+ *
+ * The dashboard renders transcripts from DISK; the gateway's authoritative
+ * copy lives in the LRU cache. A hand-edited jsonl makes the two diverge, and
+ * this report lets the operator choose which copy wins.
+ */
+export interface SessionDrift {
+  key: string;
+  /** False when the session is not in the gateway's cache — nothing to compare. */
+  cached: boolean;
+  /** True when the cached copy and the on-disk copy differ. */
+  drift: boolean;
+  /** True while a turn is running for this session (disk reload is unsafe). */
+  turnActive: boolean;
+  cache?: SessionFingerprint;
+  disk: SessionFingerprint;
+}
+
 /**
  * One archived transcript (job 132 §A). Same shape as `SessionDetail` plus the
  * archive's own identity, so the browser can address it by `id`.

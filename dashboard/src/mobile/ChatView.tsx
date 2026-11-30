@@ -40,6 +40,7 @@ import {
   useTextSelection,
 } from "@/components/QuoteAsk";
 import { JumpToLatest } from "@/components/JumpToLatest";
+import { SessionDriftBanner } from "@/components/SessionDriftBanner";
 import { useChatScroll } from "@/lib/useChatScroll";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -465,6 +466,9 @@ export function ChatView({
           </Button>
         </div>
       </div>
+
+      {/* Cache/disk drift for this session — advisory, operator decides. */}
+      <SessionDriftBanner sessionKey={sessionKey} />
 
       {/* `relative` so the jump-to-latest pill can float over the transcript's
           bottom edge, just above the composer (spec 141 §A). */}

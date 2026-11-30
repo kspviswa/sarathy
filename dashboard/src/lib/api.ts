@@ -18,6 +18,7 @@ import type {
   RoleStatusResponse,
   RuntimeSetResponse,
   SessionDetail,
+  SessionDrift,
   SessionArchiveDetail,
   SessionFooter,
   SessionInfo,
@@ -254,6 +255,27 @@ export const api = {
 
   session: (key: string) =>
     request<SessionDetail>(`/api/session?key=${encodeURIComponent(key)}`),
+
+  /**
+   * Cache/disk drift for one session. The dashboard reads transcripts from
+   * disk; the gateway's authoritative copy lives in its LRU cache. A hand
+   * edit makes the two diverge — this reports it so the operator can choose.
+   */
+  sessionDrift: (key: string) =>
+    request<SessionDrift>(`/api/session/drift?key=${encodeURIComponent(key)}`),
+
+  /** Resolve a drift explicitly: write the cache to disk, or reload disk into cache. */
+  sessionOverride: (
+    key: string,
+    direction: "cache_to_disk" | "disk_to_cache",
+  ) =>
+    request<{ ok: boolean; direction: string; count: number }>(
+      "/api/session/override",
+      {
+        method: "POST",
+        body: JSON.stringify({ key, direction }),
+      },
+    ),
 
   /**
    * Authoritative turn state for a session (spec 127 §A.4). Returns the turn

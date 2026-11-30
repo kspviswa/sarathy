@@ -1565,6 +1565,8 @@ class DashboardChannel(BaseChannel):
         app.router.add_post("/api/consult/followup", self._api_consult_followup)
         app.router.add_get("/api/sessions/archive", self._api_sessions_archive)
         app.router.add_get("/api/session", self._api_session_messages)
+        app.router.add_get("/api/session/drift", self._api_session_drift)
+        app.router.add_post("/api/session/override", self._api_session_override)
         app.router.add_get("/api/session/archive", self._api_session_archive)
         app.router.add_get("/api/turn", self._api_turn)
         app.router.add_post("/api/session/new", self._api_session_new)
@@ -3661,6 +3663,119 @@ class DashboardChannel(BaseChannel):
                 "messages": messages,
                 "turn": self._session_turn_block(key),
             }
+        )
+
+    @staticmethod
+    def _session_fingerprint(messages: list) -> dict:
+        """Cheap comparable summary of a message list for drift detection."""
+        last = messages[-1] if messages else {}
+        if not isinstance(last, dict):
+            last = {}
+        return {
+            "count": len(messages),
+            "lastRole": last.get("role"),
+            "lastContent": last.get("content") or "",
+            "lastTimestamp": last.get("timestamp"),
+        }
+
+    async def _api_session_drift(self, request: web.Request) -> web.Response:
+        """GET /api/session/drift?key= — compare the cached session with disk.
+
+        The dashboard reads transcripts from disk (``read_session``), while the
+        gateway's authoritative copy lives in the LRU cache. An operator editing
+        the jsonl by hand makes the two diverge; this endpoint surfaces that so
+        the UI can offer an explicit "cache wins" / "disk wins" override.
+        """
+        if not self.session_manager:
+            return web.json_response({"error": "sessions unavailable"}, status=503)
+        key = request.query.get("key", "")
+        if not key:
+            return web.json_response({"error": "missing key"}, status=400)
+
+        cache = getattr(self.session_manager, "_cache", {})
+        cached = key in cache
+        disk = self.session_manager.read_session(key)
+        turn = self._session_turn_block(key)
+        disk_fp = self._session_fingerprint(disk.messages if disk else [])
+
+        if not cached:
+            return web.json_response(
+                {
+                    "key": key,
+                    "cached": False,
+                    "drift": False,
+                    "turnActive": bool(turn.get("active")),
+                    "disk": disk_fp,
+                }
+            )
+
+        cache_fp = self._session_fingerprint(cache[key].messages)
+        drift = (
+            cache_fp["count"] != disk_fp["count"]
+            or cache_fp["lastRole"] != disk_fp["lastRole"]
+            or cache_fp["lastContent"] != disk_fp["lastContent"]
+            or cache_fp["lastTimestamp"] != disk_fp["lastTimestamp"]
+        )
+        return web.json_response(
+            {
+                "key": key,
+                "cached": True,
+                "drift": drift,
+                "turnActive": bool(turn.get("active")),
+                "cache": cache_fp,
+                "disk": disk_fp,
+            }
+        )
+
+    async def _api_session_override(self, request: web.Request) -> web.Response:
+        """POST /api/session/override — resolve a cache/disk drift explicitly.
+
+        Body: ``{"key": str, "direction": "cache_to_disk" | "disk_to_cache"}``.
+        ``cache_to_disk`` writes the in-memory session to disk; ``disk_to_cache``
+        reloads the on-disk transcript into the cache. Refused while a turn is
+        active, because a disk reload would drop the in-flight messages the turn
+        has appended in memory.
+        """
+        if not self.session_manager:
+            return web.json_response({"error": "sessions unavailable"}, status=503)
+        try:
+            data = await request.json()
+        except Exception:
+            return web.json_response({"error": "invalid body"}, status=400)
+        key = (data.get("key") or "").strip()
+        direction = (data.get("direction") or "").strip()
+        if not key or direction not in ("cache_to_disk", "disk_to_cache"):
+            return web.json_response(
+                {"error": "key and direction (cache_to_disk|disk_to_cache) required"},
+                status=400,
+            )
+
+        if direction == "cache_to_disk":
+            session = getattr(self.session_manager, "_cache", {}).get(key)
+            if session is None:
+                return web.json_response(
+                    {"error": "session not cached; nothing to write"}, status=404
+                )
+            self.session_manager.save(session)
+            return web.json_response(
+                {"ok": True, "direction": direction, "count": len(session.messages)}
+            )
+
+        # disk_to_cache
+        turn = self._session_turn_block(key)
+        if turn.get("active"):
+            return web.json_response(
+                {
+                    "error": "turn active; refusing to drop in-flight messages",
+                    "turnActive": True,
+                },
+                status=409,
+            )
+        session = self.session_manager.reload_from_disk(key)
+        if session is None:
+            return web.json_response({"error": "session not found on disk"}, status=404)
+        return web.json_response(
+            {"ok": True, "direction": direction, "count": len(session.messages)}
         )
 
     async def _api_turn(self, request: web.Request) -> web.Response:

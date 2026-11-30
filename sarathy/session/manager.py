@@ -468,6 +468,22 @@ class SessionManager:
         """Remove a session from the in-memory cache."""
         self._cache.pop(key, None)
 
+    def reload_from_disk(self, key: str) -> Session | None:
+        """Drop the cached copy and reload the session from disk.
+
+        The administrative "disk wins" action: an operator who edited the
+        transcript on disk can force the gateway to adopt it. Deliberately
+        bypasses ``_should_rotate`` — an explicit reload must not silently
+        rotate the session into a fresh one. Returns ``None`` when no file
+        exists for ``key``.
+        """
+        self.invalidate(key)
+        session = self._load(key)
+        if session is not None:
+            session._manager = self
+            self._cache[key] = session
+        return session
+
     def delete_session(self, key: str) -> None:
         """Delete a session from disk and cache (idempotent)."""
         self.invalidate(key)

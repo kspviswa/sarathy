@@ -51,6 +51,7 @@ import {
 } from "@/components/QuoteAsk";
 import { useChatScroll } from "@/lib/useChatScroll";
 import { JumpToLatest } from "@/components/JumpToLatest";
+import { SessionDriftBanner } from "@/components/SessionDriftBanner";
 import { ThinkingSection } from "@/components/ThinkingSection";
 import { TurnSegments } from "@/components/AssistantTurn";
 import { SlashAutocomplete } from "@/components/CommandPalette";
@@ -1012,6 +1013,9 @@ export function ChatView({
           </Button>
         </div>
       </div>
+
+      {/* Cache/disk drift for this session — advisory, operator decides. */}
+      {sessionKey ? <SessionDriftBanner sessionKey={sessionKey} /> : null}
 
       {/* `relative` so the jump-to-latest pill can float over the transcript's
           bottom edge, just above the composer (spec 141 §A). */}

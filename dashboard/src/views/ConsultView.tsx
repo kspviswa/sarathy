@@ -2,16 +2,19 @@ import { useEffect } from "react";
 
 import { ConsultSurface } from "@/components/ConsultSurface";
 import { useConsult } from "@/lib/useConsult";
+import type { DashboardSocket } from "@/lib/ws";
 import { ChatView } from "@/views/ChatView";
 
 export function ConsultView({
   initialThreadKey = null,
   onOpenFiles,
+  socket = null,
 }: {
   initialThreadKey?: string | null;
   onOpenFiles: (path: string) => void;
+  socket?: DashboardSocket | null;
 }) {
-  const consult = useConsult(initialThreadKey);
+  const consult = useConsult(initialThreadKey, socket);
   const selectThread = consult.selectThread;
 
   useEffect(() => {
@@ -32,6 +35,7 @@ export function ConsultView({
       messages={consult.messages}
       transcriptLoading={consult.loading || consult.transcriptLoading}
       sending={consult.sending}
+      streaming={consult.streaming}
       onSend={consult.sendFollowUp}
       onStop={consult.stop}
       onOpenFiles={onOpenFiles}
@@ -48,6 +52,7 @@ export function ConsultView({
           sessionKey={consult.selectedKey ?? undefined}
           leading={props.leading}
           leadingAfterFirst={props.leadingAfterFirst}
+          showScrollbar
         />
       )}
     />

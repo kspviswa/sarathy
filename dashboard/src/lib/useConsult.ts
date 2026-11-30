@@ -4,8 +4,11 @@ import { api } from "@/lib/api";
 import {
   groupConsultThreads,
   parseConsultSources,
+  stripFrontmatter,
   toChatMessages,
 } from "@/lib/consult";
+import { applyOutbound } from "@/lib/transcript";
+import type { DashboardSocket } from "@/lib/ws";
 import type { Quote } from "@/lib/quotes";
 import type {
   ConsultBrief,
@@ -21,7 +24,10 @@ import type { ChatMessage } from "@/views/ChatView";
 const COMPLETION_POLL_MS = 3000;
 const COMPLETION_POLL_ATTEMPTS = 400;
 
-export function useConsult(initialKey: string | null = null) {
+export function useConsult(
+  initialKey: string | null = null,
+  socket: DashboardSocket | null = null,
+) {
   const [threads, setThreads] = useState<ConsultThread[]>([]);
   const [groups, setGroups] = useState<ConsultThreadGroup[]>([]);
   const [loading, setLoading] = useState(true);
@@ -34,6 +40,12 @@ export function useConsult(initialKey: string | null = null) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [transcriptLoading, setTranscriptLoading] = useState(false);
   const [sending, setSending] = useState(false);
+  /** Live socket frames for the selected consult session — the streaming
+   *  assistant bubble and its thinking/progress, applied on top of the polled
+   *  transcript. Cleared when the turn's `_final` lands and the transcript is
+   *  refreshed. */
+  const [liveMessages, setLiveMessages] = useState<ChatMessage[] | null>(null);
+  const [liveStreaming, setLiveStreaming] = useState(false);
   const mounted = useRef(true);
   const messagesRef = useRef<ChatMessage[]>([]);
   const selectedKeyRef = useRef<string | null>(initialKey);
@@ -60,6 +72,32 @@ export function useConsult(initialKey: string | null = null) {
   useEffect(() => {
     briefRef.current = brief;
   }, [brief]);
+
+  /**
+   * Live streaming for the selected consult session. The dashboard socket
+   * broadcasts every frame the gateway emits; the consult tab filters to its
+   * own session key and folds the frames into a `liveMessages` overlay so the
+   * thinking pane and the streaming assistant bubble appear in real time —
+   * exactly as the main chat renders them. The polled transcript stays the
+   * authority for the final answer; the overlay is cleared when the wait loop
+   * lands the final message.
+   */
+  useEffect(() => {
+    if (!socket || !selectedKey) return;
+    const key = selectedKey;
+    const unsubscribe = socket.onMessage((m) => {
+      if (m.channel !== "dashboard" || m.chatId !== key) return;
+      const md = (m.metadata || {}) as Record<string, unknown>;
+      const final = Boolean(md._final);
+      setLiveStreaming(!final);
+      setLiveMessages((prev) => applyOutbound(prev ?? messagesRef.current, m));
+    });
+    return () => {
+      unsubscribe();
+      setLiveStreaming(false);
+      setLiveMessages(null);
+    };
+  }, [socket, selectedKey]);
 
   const loadThreads = useCallback(async () => {
     setLoading(true);
@@ -118,7 +156,7 @@ export function useConsult(initialKey: string | null = null) {
         let answer = "";
         try {
           const file = await api.readFile(`${base}/answer.md`);
-          answer = file.content;
+          answer = stripFrontmatter(file.content);
         } catch {
           answer = "";
         }
@@ -156,6 +194,7 @@ export function useConsult(initialKey: string | null = null) {
       if (cancelled || !mounted.current) return;
       setDetail(caseDetail);
       setMessages(toChatMessages(session?.messages ?? []));
+      setLiveMessages(null);
       setDetailLoading(false);
       setTranscriptLoading(false);
       void loadBrief(caseDetail);
@@ -319,6 +358,10 @@ export function useConsult(initialKey: string | null = null) {
           // whichever lands first — a new transcript message or a new answer.
           const outcome = await waitForFollowup(key, baselineAssistant, baselineAnswer);
           if (!mounted.current || selectedKeyRef.current !== key) return;
+          // The wait loop is the authority for the final answer — drop the live
+          // streaming overlay so the transcript's settled message shows.
+          setLiveMessages(null);
+          setLiveStreaming(false);
           if (outcome.kind === "message") {
             setMessages((prev) => [
               ...prev,
@@ -397,6 +440,11 @@ export function useConsult(initialKey: string | null = null) {
     [selectedKey, threads],
   );
 
+  /** The transcript's settled messages, overlaid by the live socket frames
+   *  while a turn is streaming. */
+  const displayMessages = liveMessages ?? messages;
+  const streaming = sending || liveStreaming;
+
   return {
     threads,
     groups,
@@ -410,9 +458,10 @@ export function useConsult(initialKey: string | null = null) {
     brief,
     briefLoading,
     refreshBrief: () => loadBrief(detail),
-    messages,
+    messages: displayMessages,
     transcriptLoading,
     sending,
+    streaming,
     sendFollowUp,
     stop,
     refresh: loadThreads,

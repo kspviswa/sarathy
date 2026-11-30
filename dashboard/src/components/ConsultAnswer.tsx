@@ -10,6 +10,7 @@ import { ASK_CITE_PREFIX, preprocessAskCitations, type AskSource } from "@/lib/a
 import {
   consultArtifactCount,
   consultThreadTitle,
+  stripFrontmatter,
 } from "@/lib/consult";
 import { MD_COMPONENTS, SafeLink } from "@/lib/markdown";
 import type {
@@ -84,9 +85,9 @@ export function ConsultAnswer({
   // The applied answer wins; the newest advice brief is the fallback so a case
   // that has not been applied yet still shows its substance.
   const answer = useMemo(() => {
-    const applied = brief?.answer?.trim();
+    const applied = stripFrontmatter(brief?.answer ?? "").trim();
     if (applied) return applied;
-    return brief?.advice?.[0]?.content?.trim() ?? "";
+    return stripFrontmatter(brief?.advice?.[0]?.content ?? "").trim();
   }, [brief]);
 
   const jurisdictions = meta?.jurisdictions?.length

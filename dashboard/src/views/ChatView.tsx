@@ -295,6 +295,7 @@ export function ChatView({
   onFollowUpSeedConsumed,
   leading = null,
   leadingAfterFirst = false,
+  showScrollbar = false,
 }: {
   messages: ChatMessage[];
   streaming: boolean;
@@ -336,6 +337,12 @@ export function ChatView({
    * 2026-11-29). With no messages the block still renders first.
    */
   leadingAfterFirst?: boolean;
+  /**
+   * Show a visible scrollbar on the transcript. The main chat hides it for a
+   * cleaner look; the Consult tab asks for one so the reader can see there is
+   * more below the fold (Viswa, 2026-11-30).
+   */
+  showScrollbar?: boolean;
 }) {
   const [input, setInput] = useState("");
   const [composerPreview, setComposerPreview] = useState(false);
@@ -1023,7 +1030,10 @@ export function ChatView({
         <div
           ref={scrollRef}
           onScroll={onScroll}
-          className="no-scrollbar flex-1 overflow-y-auto"
+          className={cn(
+            "flex-1 overflow-y-auto",
+            !showScrollbar && "no-scrollbar",
+          )}
         >
           {/* Generous cap so wide windows use their width, still readable (spec §B). */}
           <div

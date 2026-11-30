@@ -698,6 +698,7 @@ function AppInner() {
             <ConsultView
               initialThreadKey={consultThreadKey}
               onOpenFiles={handleOpenFile}
+              socket={socket}
             />
           )}
 

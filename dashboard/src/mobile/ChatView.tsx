@@ -102,6 +102,7 @@ export function ChatView({
   onBrowseFiles,
   leading = null,
   leadingAfterFirst = false,
+  showScrollbar = false,
 }: {
   messages: ChatMessage[];
   streaming: boolean;
@@ -140,6 +141,8 @@ export function ChatView({
    * desktop ChatView (Viswa, 2026-11-29).
    */
   leadingAfterFirst?: boolean;
+  /** Show a visible scrollbar on the transcript (Consult tab asks for one). */
+  showScrollbar?: boolean;
 }) {
   const [input, setInput] = useState("");
   const [composerPreview, setComposerPreview] = useState(false);
@@ -476,7 +479,10 @@ export function ChatView({
         <div
           ref={scrollRef}
           onScroll={onScroll}
-          className="no-scrollbar flex-1 overflow-y-auto px-3 pb-3"
+          className={cn(
+            "flex-1 overflow-y-auto px-3 pb-3",
+            !showScrollbar && "no-scrollbar",
+          )}
         >
           <div
             ref={messageListRef}

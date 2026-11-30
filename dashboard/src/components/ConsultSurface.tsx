@@ -53,7 +53,7 @@ export function ConsultSurface({
   briefLoading,
   messages,
   transcriptLoading,
-  sending,
+  streaming,
   onSend,
   onStop,
   onOpenFiles,
@@ -72,6 +72,8 @@ export function ConsultSurface({
   messages: ChatMessage[];
   transcriptLoading: boolean;
   sending: boolean;
+  /** Live turn state — true while a socket frame is streaming for the case. */
+  streaming: boolean;
   onSend: ConsultChatProps["onSend"];
   onStop: () => Promise<void>;
   onOpenFiles: (path: string) => void;
@@ -203,7 +205,7 @@ export function ConsultSurface({
       {isMobile && <div className="border-b px-2 py-1">{back}</div>}
       {renderChat({
         messages,
-        streaming: sending,
+        streaming,
         loading: transcriptLoading,
         onSend,
         onStop,

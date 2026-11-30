@@ -602,6 +602,7 @@ function MobileAppInner() {
             <ConsultView
               initialThreadKey={consultThreadKey}
               onOpenFiles={(path) => setFilesSheet({ open: true, path })}
+              socket={socket}
             />
         )}
         {tab === "voice" && <VoiceView onNavPhaseChange={setVoiceNavPhase} />}

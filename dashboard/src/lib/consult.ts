@@ -71,6 +71,22 @@ export function toChatMessages(messages: SessionMessage[]): ChatMessage[] {
     }));
 }
 
+/**
+ * Strip a leading YAML frontmatter block from a markdown document.
+ *
+ * `answer.md` opens with a `---` … `---` block carrying case metadata
+ * (case, persona, job, artifacts). That block is machine bookkeeping — it must
+ * never render as the opening of the answer (Viswa, 2026-11-30: "the entire
+ * case history pasted again"). Only a block at the very start is stripped; a
+ * `---` horizontal rule later in the body is left untouched.
+ */
+export function stripFrontmatter(markdown: string): string {
+  const text = markdown ?? "";
+  const match = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n?/.exec(text);
+  if (!match) return text;
+  return text.slice(match[0].length);
+}
+
 export function consultThreadTitle(thread: ConsultThread): string {
   return thread.case?.title || thread.topic || thread.case_id;
 }

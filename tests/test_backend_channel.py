@@ -680,3 +680,82 @@ def test_tailer_non_consult_keeps_isolated_backend_session(tmp_path):
     msg = ch._tail_event_to_inbound(event)
     assert msg is not None
     assert msg.session_key_override == "backend:job-7"
+
+
+# ---------------------------------------------------------------------------
+# Consult answer assembly (backend channel's role, not the agent's memory)
+# ---------------------------------------------------------------------------
+
+
+def test_consult_key_from_event_reads_escalate_to():
+    from sarathy.channels.backend import _consult_key_from_event
+
+    event = {
+        "event_type": "verification",
+        "job_id": "196",
+        "payload": {
+            "escalate_to": [
+                "consult:wealth-manager/my-case",
+                "telegram:123",
+            ],
+            "source_session_id": "wealth-manager/my-case",
+        },
+    }
+    assert _consult_key_from_event(event) == "consult:wealth-manager/my-case"
+
+
+def test_consult_key_from_event_falls_back_to_source_session():
+    from sarathy.channels.backend import _consult_key_from_event
+
+    event = {
+        "event_type": "verification",
+        "job_id": "196",
+        "payload": {"source_session_id": "wealth-manager/my-case"},
+    }
+    assert _consult_key_from_event(event) == "consult:wealth-manager/my-case"
+
+
+def test_consult_key_from_event_none_for_non_consult():
+    from sarathy.channels.backend import _consult_key_from_event
+
+    event = {"event_type": "verification", "job_id": "9", "payload": {"escalate_to": ["telegram:1"]}}
+    assert _consult_key_from_event(event) is None
+
+
+@pytest.mark.asyncio
+async def test_apply_consult_answer_skips_non_verification(tmp_path):
+    jobs_db = tmp_path / "jobs.db"
+    _make_jobs_db(jobs_db)
+    ch = _make_channel(tmp_path, jobs_db=jobs_db)
+    # A 'completed' event must not trigger answer assembly.
+    await ch._apply_consult_answer(
+        {"event_type": "completed", "job_id": "196", "payload": {"escalate_to": ["consult:p/c"]}}
+    )
+
+
+@pytest.mark.asyncio
+async def test_apply_consult_answer_runs_script_on_verification(tmp_path):
+    # Layout: <ws>/jobs/jobs.db  and  <ws>/scripts/consult_answer.py
+    ws = tmp_path / "ws"
+    jobs_dir = ws / "jobs"
+    jobs_dir.mkdir(parents=True)
+    jobs_db = jobs_dir / "jobs.db"
+    _make_jobs_db(jobs_db)
+    scripts = ws / "scripts"
+    scripts.mkdir()
+    marker = ws / "ran.txt"
+    (scripts / "consult_answer.py").write_text(
+        "import sys, pathlib\n"
+        "pathlib.Path(__file__).resolve().parent.parent.joinpath('ran.txt').write_text(' '.join(sys.argv[1:]))\n"
+    )
+    ch = _make_channel(tmp_path, jobs_db=jobs_db)
+    await ch._apply_consult_answer(
+        {
+            "event_type": "verification",
+            "job_id": "196",
+            "payload": {"escalate_to": ["consult:wealth-manager/my-case"]},
+        }
+    )
+    assert marker.is_file()
+    assert "consult:wealth-manager/my-case" in marker.read_text()
+    assert "--job 196" in marker.read_text()

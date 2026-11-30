@@ -14,6 +14,7 @@ import asyncio
 import hmac
 import json
 import sqlite3
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -225,6 +226,33 @@ def envelope_to_inbound(envelope: dict) -> InboundMessage:
         metadata=dict(envelope),
         session_key_override=resolve_consult_session(envelope) or f"backend:{chat_id}",
     )
+
+
+def _consult_key_from_event(event: dict) -> str | None:
+    """Extract the ``consult:<persona>/<case>`` key carried on a job event.
+
+    The verification/closed events a consult job emits stamp the case thread in
+    ``escalate_to`` (and a bare ``persona/case`` in ``source_session_id``). The
+    backend channel needs the full key to run the answer-assembly step.
+    """
+    payload = event.get("payload")
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except (TypeError, ValueError):
+            payload = {}
+    if not isinstance(payload, dict):
+        return None
+
+    found = _consult_keys_in_targets(payload.get("escalate_to"))
+    if found:
+        return found[0]
+
+    source = payload.get("source_session_id")
+    if isinstance(source, str) and source.strip():
+        raw = source.strip()
+        return raw if raw.startswith("consult:") else f"consult:{raw}"
+    return None
 
 
 def _load_watermark(path: Path) -> int:
@@ -548,6 +576,7 @@ class BackendChannel(BaseChannel):
                 try:
                     for event in self._poll_new_events():
                         await self._publish_event_ping(event)
+                        await self._apply_consult_answer(event)
                         msg = self._tail_event_to_inbound(event)
                         if msg is not None:
                             await self.bus.publish_inbound(msg)
@@ -631,6 +660,56 @@ class BackendChannel(BaseChannel):
                 )
             except Exception as e:
                 logger.warning("Job {} ping to {} failed: {}", event.get("job_id"), channel, e)
+
+    # --------------------------------------------------------- consult answer
+
+    async def _apply_consult_answer(self, event: dict) -> None:
+        """Assemble the case's answer.md when a consult job is verified.
+
+        This is the backend channel's role, not the agent's memory: a finished
+        consult job must leave a written answer.md in the case directory so the
+        Consult tab shows the answer. ``consult_answer.py`` is idempotent — it
+        skips an answer.md that already reflects the job, so a contextualized
+        answer written by the agent is never clobbered. Runs off-loop.
+        """
+        if event.get("event_type") not in ("verification", "closed"):
+            return
+        key = _consult_key_from_event(event)
+        if not key:
+            return
+        job_id = event.get("job_id")
+        db_path = (
+            Path(self.config.jobs_db_path)
+            if getattr(self.config, "jobs_db_path", None)
+            else default_jobs_db_path()
+        )
+        workspace = db_path.resolve().parent.parent
+        script = workspace / "scripts" / "consult_answer.py"
+        if not script.is_file():
+            logger.warning("consult_answer.py missing at {}", script)
+            return
+        args = [sys.executable, str(script), "--case", key]
+        if job_id:
+            args += ["--job", str(job_id)]
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *args,
+                cwd=str(workspace),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            out, err = await proc.communicate()
+        except Exception as e:  # noqa: BLE001 - never let the tailer die on this
+            logger.warning("consult_answer run failed for {}: {}", key, e)
+            return
+        text = (out or b"").decode("utf-8", "replace").strip()
+        if proc.returncode != 0:
+            logger.warning(
+                "consult_answer failed for {} (job {}): {}",
+                key, job_id, (err or b"").decode("utf-8", "replace").strip()[:400],
+            )
+        else:
+            logger.info("consult answer assembled for {} (job {}): {}", key, job_id, text[:200])
 
     # ------------------------------------------------------------------ send
 

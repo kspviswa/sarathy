@@ -3453,8 +3453,8 @@ class DashboardChannel(BaseChannel):
                         f"--case {key} --question \"<raw question>\" "
                         f"--public-question \"<your public restatement>\" "
                         f"--jurisdictions {','.join(codes)}\n"
-                        f"Never put the raw question in the spec. The script's term scan "
-                        f"is only a tripwire, not the sanitizer."
+                        f"Never put the raw question in the spec — the public "
+                        f"restatement is the only thing the free model reads."
                     ),
                     "",
                     session_key=key,

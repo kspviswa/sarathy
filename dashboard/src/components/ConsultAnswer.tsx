@@ -4,15 +4,18 @@ import type { Components } from "react-markdown";
 
 import { AskSources } from "@/components/ask/AskSources";
 import { ConsultArtifacts } from "@/components/ConsultArtifacts";
-import { CodeBlock } from "@/components/CodeBlock";
 import { MarkdownBubble } from "@/components/MarkdownBubble";
 import { ASK_CITE_PREFIX, preprocessAskCitations, type AskSource } from "@/lib/ask";
+import { MermaidDiagram } from "@/lib/diagram";
+import { splitFencedBlocks } from "@/lib/fencedBlocks";
+import { MarkdownCode } from "@/lib/markdownCode";
 import {
   consultArtifactCount,
   consultThreadTitle,
   stripFrontmatter,
 } from "@/lib/consult";
 import { MD_COMPONENTS, SafeLink } from "@/lib/markdown";
+import { hasOpenUIBlock, UIBlock } from "@/lib/uiBlocks";
 import type {
   ConsultBrief,
   ConsultCaseDetail,
@@ -71,12 +74,14 @@ export function ConsultAnswer({
   brief,
   loading,
   onOpenFile,
+  onSend,
 }: {
   thread: ConsultThread | null;
   detail: ConsultCaseDetail | null;
   brief: ConsultBrief | null;
   loading: boolean;
   onOpenFile: (path: string) => void;
+  onSend?: (message: string) => void;
 }) {
   const meta = detail?.case;
   const sources = brief?.sources ?? [];
@@ -89,6 +94,9 @@ export function ConsultAnswer({
     if (applied) return applied;
     return stripFrontmatter(brief?.advice?.[0]?.content ?? "").trim();
   }, [brief]);
+
+  const blocks = useMemo(() => splitFencedBlocks(answer), [answer]);
+  const hasUI = useMemo(() => hasOpenUIBlock(answer), [answer]);
 
   const jurisdictions = meta?.jurisdictions?.length
     ? meta.jurisdictions.join(", ")
@@ -132,17 +140,7 @@ export function ConsultAnswer({
           </a>
         );
       },
-      code: ({ children, className, ...props }) => {
-        const isBlock = className?.startsWith("language-");
-        if (isBlock) {
-          return <CodeBlock className={className}>{String(children)}</CodeBlock>;
-        }
-        return (
-          <code className={className} {...props}>
-            {children}
-          </code>
-        );
-      },
+      code: (props) => <MarkdownCode {...props} />,
     }),
     [askSources],
   );
@@ -199,10 +197,22 @@ export function ConsultAnswer({
           </div>
         ) : answer ? (
           <div data-testid="consult-answer-markdown" data-chat-body="">
-            <MarkdownBubble
-              content={preprocessAskCitations(answer)}
-              components={components}
-            />
+            {blocks.map((block, i) =>
+              block.kind === "prose" ? (
+                <MarkdownBubble
+                  key={i}
+                  content={preprocessAskCitations(block.text)}
+                  components={components}
+                />
+              ) : block.kind === "mermaid" ? (
+                <MermaidDiagram key={i} source={block.text} />
+              ) : null,
+            )}
+            {hasUI && (
+              <div data-testid="consult-answer-block">
+                <UIBlock source={answer} isStreaming={false} onSend={onSend} />
+              </div>
+            )}
           </div>
         ) : (
           <div className="text-sm text-muted-foreground">

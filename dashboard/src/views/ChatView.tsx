@@ -22,7 +22,6 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
 
-import { CodeBlock } from "@/components/CodeBlock";
 import {
   ChatFontScaleControl,
   useChatFontScale,
@@ -41,8 +40,11 @@ import { LiveStatus } from "@/components/LiveStatus";
 import { MarkdownBubble } from "@/components/MarkdownBubble";
 import { MessageActions } from "@/components/MessageActions";
 import { PresenceIndicator } from "@/components/Presence";
+import { hasMermaidBlock, MermaidDiagram } from "@/lib/diagram";
+import { splitFencedBlocks } from "@/lib/fencedBlocks";
 import { cleanRenderedContent, extractMediaPaths } from "@/lib/messageText";
 import { MD_COMPONENTS, SAFE_REHYPE_PLUGINS } from "@/lib/markdown";
+import { codeComponents } from "@/lib/markdownCode";
 import { EmojiText } from "@/lib/emojiIcons";
 import {
   QuoteActionBar,
@@ -84,7 +86,7 @@ import {
 } from "@/lib/transcript";
 import type { SlashCommand } from "@/lib/palette";
 import type { ReactionState } from "@/lib/reactions";
-import { UIBlock, extractProse, hasOpenUIBlock } from "@/lib/uiBlocks";
+import { UIBlock, hasOpenUIBlock } from "@/lib/uiBlocks";
 import { cn } from "@/lib/utils";
 
 export interface ChatMessage {
@@ -212,41 +214,31 @@ function MessageBody({
   // ordinary text replies. When a block IS present, prose (fences stripped) is
   // shown alongside it; otherwise the whole body renders as markdown.
   const hasUI = useMemo(() => hasOpenUIBlock(body), [body]);
-  const chunks = useMemo(
-    () => (hasUI ? extractProse(body) : [body]),
-    [body, hasUI],
+  const blocks = useMemo(() => splitFencedBlocks(body), [body]);
+  const components = useMemo(
+    () => ({ ...MD_COMPONENTS, ...codeComponents(onOpenFile) }),
+    [onOpenFile],
   );
 
   const markdown = useMemo(
     () =>
-      chunks.map((chunk, i) => (
-        <ReactMarkdown
-          key={i}
-          remarkPlugins={[remarkGfm]}
-          rehypePlugins={SAFE_REHYPE_PLUGINS}
-          components={{
-            ...MD_COMPONENTS,
-            code: ({ children, className, ...props }) => {
-              const isBlock = className?.startsWith("language-");
-              if (isBlock) {
-                return (
-                  <CodeBlock className={className} onOpenFile={onOpenFile}>
-                    {String(children)}
-                  </CodeBlock>
-                );
-              }
-              return (
-                <code className={className} {...props}>
-                  {children}
-                </code>
-              );
-            },
-          }}
-        >
-          {chunk}
-        </ReactMarkdown>
-      )),
-    [chunks, onOpenFile],
+      blocks.map((block, i) => {
+        if (block.kind === "mermaid") {
+          return <MermaidDiagram key={i} source={block.text} />;
+        }
+        if (block.kind !== "prose") return null;
+        return (
+          <ReactMarkdown
+            key={i}
+            remarkPlugins={[remarkGfm]}
+            rehypePlugins={SAFE_REHYPE_PLUGINS}
+            components={components}
+          >
+            {block.text}
+          </ReactMarkdown>
+        );
+      }),
+    [blocks, components],
   );
 
   if (usage) {
@@ -1172,7 +1164,10 @@ function MessageRow({
   // A reply carrying a widget needs room: the bubble is otherwise sized to its
   // content (~186px), which squashes charts and tables into an unreadable
   // column. Widening only these bubbles keeps ordinary chat bubbles compact.
-  const hasUI = useMemo(() => hasOpenUIBlock(cleanContent), [cleanContent]);
+  const hasWideBlock = useMemo(
+    () => hasOpenUIBlock(cleanContent) || hasMermaidBlock(cleanContent),
+    [cleanContent],
+  );
 
   // Reads the RAW content: the machine lines holding these paths are exactly
   // what cleanRenderedContent strips, so cleaned text could not resolve them.
@@ -1206,7 +1201,7 @@ function MessageRow({
       <div
         className={cn(
           "max-w-[85%] rounded-2xl px-4 text-[15px] leading-relaxed",
-          hasUI && "w-full",
+          hasWideBlock && "w-full",
           isUser
             ? "bg-primary text-primary-foreground py-2"
             : isNotice

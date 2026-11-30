@@ -147,6 +147,40 @@ describe("extractProse / extractUIBlocks", () => {
     expect(extractProse(mixed)).toEqual(["Before the block", "After the block"]);
     expect(extractUIBlocks(mixed)).toBe("root = Stack([])");
   });
+
+  it("keeps mermaid fences out of the openUI source", () => {
+    const mixed = [
+      "Before",
+      "",
+      "```openui-lang",
+      "root = Stack([])",
+      "```",
+      "",
+      "```mermaid",
+      "graph TD",
+      "  A-->B",
+      "```",
+    ].join("\n");
+    expect(extractUIBlocks(mixed)).toBe("root = Stack([])");
+    expect(extractUIBlocks(mixed)).not.toContain("graph TD");
+  });
+
+  it("removes mermaid fences from prose as well", () => {
+    const mixed = "Before\n\n```mermaid\ngraph TD\n  A-->B\n```\n\nAfter";
+    expect(extractProse(mixed)).toEqual(["Before", "After"]);
+  });
+
+  it("keeps hasOpenUIBlock tag-gated beside a mermaid fence", () => {
+    expect(
+      hasOpenUIBlock("```mermaid\ngraph TD\n  A-->B\n```"),
+    ).toBe(false);
+    expect(
+      hasOpenUIBlock("root = Stack([])\n\n```mermaid\ngraph TD\n  A-->B\n```"),
+    ).toBe(false);
+    expect(
+      hasOpenUIBlock("```mermaid\ngraph TD\n```\n\n```openui-lang\nroot = Stack([])\n```"),
+    ).toBe(true);
+  });
 });
 
 describe("adapter boundary", () => {

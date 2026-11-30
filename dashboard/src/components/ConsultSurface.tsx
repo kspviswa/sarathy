@@ -195,6 +195,7 @@ export function ConsultSurface({
           brief={brief}
           loading={detailLoading || briefLoading}
           onOpenFile={onOpenFiles}
+          onSend={(message) => onSend(message)}
         />
       ) : null}
     </div>

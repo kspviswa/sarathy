@@ -1,15 +1,17 @@
 import { useMemo } from "react";
 import type { Components } from "react-markdown";
 
-import { CodeBlock } from "@/components/CodeBlock";
 import { MarkdownBubble } from "@/components/MarkdownBubble";
 import {
   ASK_CITE_PREFIX,
   preprocessAskCitations,
   type AskSource,
 } from "@/lib/ask";
+import { MermaidDiagram } from "@/lib/diagram";
+import { splitFencedBlocks } from "@/lib/fencedBlocks";
 import { MD_COMPONENTS, SafeLink } from "@/lib/markdown";
-import { extractProse, hasOpenUIBlock, UIBlock } from "@/lib/uiBlocks";
+import { MarkdownCode } from "@/lib/markdownCode";
+import { hasOpenUIBlock, UIBlock } from "@/lib/uiBlocks";
 
 /**
  * The Ask answer — REAL markdown, with the citation pills intact.
@@ -44,13 +46,7 @@ export function AskAnswer({
   // and citation markers are rewritten per chunk — a `[n]` inside a widget
   // body must stay part of the widget source, not become a pill.
   const hasUI = useMemo(() => hasOpenUIBlock(answer), [answer]);
-  const chunks = useMemo(
-    () =>
-      (hasUI ? extractProse(answer) : [answer]).map((chunk) =>
-        preprocessAskCitations(chunk),
-      ),
-    [answer, hasUI],
-  );
+  const blocks = useMemo(() => splitFencedBlocks(answer), [answer]);
 
   const components = useMemo<Components>(
     () => ({
@@ -91,21 +87,7 @@ export function AskAnswer({
           </a>
         );
       },
-      code: ({ children, className, ...props }) => {
-        const isBlock = className?.startsWith("language-");
-        if (isBlock) {
-          return (
-            <CodeBlock className={className}>
-              {String(children)}
-            </CodeBlock>
-          );
-        }
-        return (
-          <code className={className} {...props}>
-            {children}
-          </code>
-        );
-      },
+      code: (props) => <MarkdownCode {...props} />,
     }),
     [sources],
   );
@@ -113,9 +95,17 @@ export function AskAnswer({
   return (
     <div className="flex flex-col gap-2">
       <div data-testid="ask-answer-markdown">
-        {chunks.map((chunk, i) => (
-          <MarkdownBubble key={i} content={chunk} components={components} />
-        ))}
+        {blocks.map((block, i) =>
+          block.kind === "prose" ? (
+            <MarkdownBubble
+              key={i}
+              content={preprocessAskCitations(block.text)}
+              components={components}
+            />
+          ) : block.kind === "mermaid" ? (
+            <MermaidDiagram key={i} source={block.text} />
+          ) : null,
+        )}
       </div>
       {hasUI && (
         <div data-testid="ask-answer-block">

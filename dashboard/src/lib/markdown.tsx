@@ -5,6 +5,7 @@ import type { Components } from "react-markdown";
 import type { PluggableList } from "unified";
 
 import { EMOJI_KEYS, EmojiIcon, normalizeEmoji } from "@/lib/emojiIcons";
+import { MarkdownCode } from "@/lib/markdownCode";
 
 /**
  * Shared markdown pipeline for the dashboard (spec 126 §C).
@@ -181,6 +182,7 @@ export { EmojiIcon };
  */
 export const MD_COMPONENTS = {
   a: SafeLink,
+  code: MarkdownCode,
   emoji: EmojiIcon,
 } as Components;
 

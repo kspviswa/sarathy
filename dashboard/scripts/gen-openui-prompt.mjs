@@ -44,6 +44,12 @@ for a trend, metrics, a form, a set of buttons). The block is fenced with
 \`\`\`openui-lang and rendered as a native card beneath your prose. Text outside
 the fence renders as normal markdown.
 
+You MAY also emit a \`\`\`mermaid fenced block using full Mermaid v12 syntax
+(flowcharts, sequence diagrams, state machines, ER diagrams, class diagrams,
+gantt, architecture). It renders as a native diagram beneath your prose. Use it
+when a structure or flow is clearer as a diagram than as words or a table. Do
+NOT wrap mermaid inside an openui-lang block: the two fences are separate.
+
 Emit a block ONLY when it clearly helps. A plain conversational answer needs no
 block. Never invent component names.`;
 

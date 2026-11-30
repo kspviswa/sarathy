@@ -39,12 +39,22 @@ export default defineConfig({
         // a UI block). Precaching it would download it on every install and
         // defeat the split, so keep it out of the precache manifest and cache it
         // on first use instead.
-        globIgnores: ["**/openuiRenderer-*.js", "**/openuiRenderer-*.css"],
+        globIgnores: [
+          "**/openuiRenderer-*.js",
+          "**/openuiRenderer-*.css",
+          "**/diagramRenderer-*.js",
+          "**/diagramRenderer-*.css",
+        ],
         runtimeCaching: [
           {
             urlPattern: /\/assets\/openuiRenderer-.*\.(js|css)$/,
             handler: "StaleWhileRevalidate",
             options: { cacheName: "openui-runtime" },
+          },
+          {
+            urlPattern: /\/assets\/diagramRenderer-.*\.(js|css)$/,
+            handler: "StaleWhileRevalidate",
+            options: { cacheName: "diagram-runtime" },
           },
         ],
         navigateFallback: "index.html",

@@ -21,14 +21,10 @@
  * load or a widget that throws while rendering falls back to showing the raw
  * block source — it never propagates up and unmounts the app.
  */
-import {
-  Component,
-  lazy,
-  Suspense,
-  type ComponentType,
-  type LazyExoticComponent,
-  type ReactNode,
-} from "react";
+import { Component, Suspense, type ReactNode } from "react";
+
+import { splitFencedBlocks } from "@/lib/fencedBlocks";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 
 /** Action types a rendered block can raise. Mirrors the library enum. */
 export const CONTINUE_CONVERSATION = "continue_conversation";
@@ -73,22 +69,17 @@ export function sanitizeUrl(raw: unknown): string | null {
 
 /** Extract the fenced block(s), fences stripped. */
 export function extractUIBlocks(text: string): string {
-  const blocks: string[] = [];
-  const re = /```[\w-]*\n([\s\S]*?)```/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
-    const body = m[1].trim();
-    if (body) blocks.push(body);
-  }
-  return blocks.join("\n");
+  return splitFencedBlocks(text)
+    .filter((block) => block.kind === "openui")
+    .map((block) => block.text)
+    .join("\n");
 }
 
 /** Prose with fenced regions removed — rendered alongside a UI block. */
 export function extractProse(text: string): string[] {
-  return text
-    .split(/```[\w-]*\n?[\s\S]*?```/g)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
+  return splitFencedBlocks(text)
+    .filter((block) => block.kind === "prose")
+    .map((block) => block.text);
 }
 
 /**
@@ -99,45 +90,11 @@ export function extractProse(text: string): string[] {
  * renderer at all, so it must stay allocation-light and never import openUI.
  */
 export function hasOpenUIBlock(text: string | null | undefined): boolean {
-  if (!text) return false;
-  const re = /```([\w-]*)\n([\s\S]*?)```/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
-    const tag = m[1].toLowerCase();
-    if (tag === "openui-lang" || tag === "openui") return true;
-    if (/^\s*root\s*=/m.test(m[2])) return true;
-  }
-  return false;
+  return splitFencedBlocks(text).some((block) => block.kind === "openui");
 }
 
-/**
- * Retry a dynamic import before giving up.
- *
- * A failed `import()` is the single most common cause of the blank-screen
- * report: the chunk hash changes on every redeploy, and a client holding a
- * stale bundle (or a phone on a flaky network) can fail to fetch the new one.
- * One bounded retry rides out a transient blip; a permanent 404 still throws so
- * the boundary below can degrade instead of killing the app.
- */
-function lazyWithRetry(
-  importer: () => Promise<{ default: ComponentType<UIBlockProps> }>,
-  retries = 1,
-  delayMs = 350,
-): LazyExoticComponent<ComponentType<UIBlockProps>> {
-  return lazy(async () => {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await importer();
-      } catch (err) {
-        if (attempt >= retries) throw err;
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
-      }
-    }
-  });
-}
-
-const LazyOpenUIBlock = lazyWithRetry(
-  () => import("./openuiRenderer") as Promise<{ default: ComponentType<UIBlockProps> }>,
+const LazyOpenUIBlock = lazyWithRetry<UIBlockProps>(
+  () => import("./openuiRenderer"),
 );
 
 /**

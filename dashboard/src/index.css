@@ -317,6 +317,11 @@
   @apply bg-transparent p-0 font-mono text-[13px] text-foreground;
   white-space: pre;
 }
+.mermaid-svg {
+  display: block;
+  max-width: 100% !important;
+  height: auto !important;
+}
 .md table {
   @apply my-2 w-full border-collapse text-sm;
   display: block;

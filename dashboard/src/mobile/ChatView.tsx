@@ -44,7 +44,6 @@ import { SessionDriftBanner } from "@/components/SessionDriftBanner";
 import { useChatScroll } from "@/lib/useChatScroll";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { CodeBlock } from "@/components/CodeBlock";
 import { LiveStatus } from "@/components/LiveStatus";
 import { SlashAutocomplete } from "@/components/CommandPalette";
 import { SlashUsageCard, useSlashUsage } from "@/components/SlashUsageCard";
@@ -53,10 +52,13 @@ import { TurnSegments } from "@/components/AssistantTurn";
 import { UsageFooter } from "@/components/UsageFooter";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
+import { hasMermaidBlock, MermaidDiagram } from "@/lib/diagram";
+import { splitFencedBlocks } from "@/lib/fencedBlocks";
 import { cleanRenderedContent, extractMediaPaths } from "@/lib/messageText";
 import { MD_COMPONENTS, SAFE_REHYPE_PLUGINS } from "@/lib/markdown";
+import { codeComponents } from "@/lib/markdownCode";
 import { EmojiText } from "@/lib/emojiIcons";
-import { extractProse, hasOpenUIBlock, UIBlock } from "@/lib/uiBlocks";
+import { hasOpenUIBlock, UIBlock } from "@/lib/uiBlocks";
 import {
   addQuote,
   buildQuotesPayload,
@@ -831,7 +833,10 @@ function MobileMessage({
   // A reply carrying a widget needs room: on a 390px phone the content-sized
   // bubble is ~186px, which crushes charts and tables. Widen only these
   // bubbles (desktop MessageRow does the same) so ordinary chat stays compact.
-  const hasUI = useMemo(() => hasOpenUIBlock(cleanContent), [cleanContent]);
+  const hasWideBlock = useMemo(
+    () => hasOpenUIBlock(cleanContent) || hasMermaidBlock(cleanContent),
+    [cleanContent],
+  );
 
   // The turn's ordered prose (spec 135 §A) — ONE bubble per turn, with the
   // desktop rendering the same `segments` through the same `TurnSegments`.
@@ -882,7 +887,7 @@ function MobileMessage({
       <div
         className={cn(
           "group max-w-[88%] rounded-2xl px-4 py-2.5 text-base leading-relaxed",
-          hasUI && "w-full",
+          hasWideBlock && "w-full",
           isUser
             ? "bg-primary text-primary-foreground"
             : isNotice
@@ -1014,41 +1019,31 @@ function AssistantBody({
   const body = usage ? usage.prose : content;
 
   const hasUI = useMemo(() => hasOpenUIBlock(body), [body]);
-  const chunks = useMemo(
-    () => (hasUI ? extractProse(body) : [body]),
-    [body, hasUI],
+  const blocks = useMemo(() => splitFencedBlocks(body), [body]);
+  const components = useMemo(
+    () => ({ ...MD_COMPONENTS, ...codeComponents(onOpenFile) }),
+    [onOpenFile],
   );
 
   const markdown = useMemo(
     () =>
-      chunks.map((chunk, i) => (
-        <ReactMarkdown
-          key={i}
-          remarkPlugins={[remarkGfm]}
-          rehypePlugins={SAFE_REHYPE_PLUGINS}
-          components={{
-            ...MD_COMPONENTS,
-            code: ({ children, className, ...props }) => {
-              const isBlock = className?.startsWith("language-");
-              if (isBlock) {
-                return (
-                  <CodeBlock className={className} onOpenFile={onOpenFile}>
-                    {String(children)}
-                  </CodeBlock>
-                );
-              }
-              return (
-                <code className={className} {...props}>
-                  {children}
-                </code>
-              );
-            },
-          }}
-        >
-          {chunk}
-        </ReactMarkdown>
-      )),
-    [chunks, onOpenFile],
+      blocks.map((block, i) => {
+        if (block.kind === "mermaid") {
+          return <MermaidDiagram key={i} source={block.text} />;
+        }
+        if (block.kind !== "prose") return null;
+        return (
+          <ReactMarkdown
+            key={i}
+            remarkPlugins={[remarkGfm]}
+            rehypePlugins={SAFE_REHYPE_PLUGINS}
+            components={components}
+          >
+            {block.text}
+          </ReactMarkdown>
+        );
+      }),
+    [blocks, components],
   );
 
   if (usage) {

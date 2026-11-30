@@ -3375,7 +3375,13 @@ class DashboardChannel(BaseChannel):
         self.session_manager.save(session)
 
     async def _api_consult_create(self, request: web.Request) -> web.Response:
-        """POST /api/consult/create — open a case and dispatch its job in-tab."""
+        """POST /api/consult/create — open a case and hand authoring to Sarathy.
+
+        A spec is public material and only Sarathy authors it. So the dashboard
+        opens the PRIVATE case file and wakes Sarathy in the consult session to
+        write the public restatement and dispatch. The raw question never reaches
+        the sandbox, and no script pretends to understand which words are names.
+        """
         if not self.session_manager:
             return web.json_response({"error": "sessions unavailable"}, status=503)
         try:
@@ -3402,6 +3408,7 @@ class DashboardChannel(BaseChannel):
             isinstance(item, str) and item.strip() for item in jurisdictions
         ):
             return web.json_response({"error": "jurisdictions must be a list of codes"}, status=400)
+        codes = [item.strip() for item in jurisdictions]
 
         payload, failure = await self._run_consult_script(
             "consult_create.py",
@@ -3410,30 +3417,58 @@ class DashboardChannel(BaseChannel):
             "--question",
             question,
             "--jurisdictions",
-            ",".join(item.strip() for item in jurisdictions),
+            ",".join(codes),
+            "--case-only",
         )
         if failure or payload is None:
-            return web.json_response({"error": failure or "could not create consult"}, status=400)
+            return web.json_response({"error": failure or "could not open consult"}, status=400)
         key = str(payload.get("key") or "")
         if not key:
             return web.json_response({"error": "consult script returned no key"}, status=400)
+        case_id = str(payload.get("caseId") or key.split("/", 1)[-1])
         try:
-            case_id = str(payload.get("caseId") or key.split("/", 1)[-1])
             persona_label = persona.replace("-", " ")
             self._append_consult_intro(
                 key,
-                f"Case {case_id} is open, sir. The {persona_label} is researching "
-                f"in a public-only sandbox (job #{payload.get('jobId')}) — public "
-                f"material only, no personal facts in the spec. I'll apply the "
-                f"verified brief to your case file and report back here when it "
-                f"lands. Come back soon for more updates.",
+                f"Case {case_id} is open, sir. I'm drafting the public brief for the "
+                f"{persona_label} now — public material only, no personal facts in the "
+                f"spec — then I'll dispatch the research job and report back here when "
+                f"it lands.",
             )
         except Exception as exc:
             logger.warning("Could not seed consult session {}: {}", key, exc)
-        return web.json_response(payload)
+        # Wake Sarathy in the consult session: he authors the public spec and
+        # dispatches. A term-list script cannot tell a name from a word; he can.
+        try:
+            await self.bus.publish_inbound(
+                self._inbound(
+                    (
+                        f"[consult dispatch] Case {key} is open from the dashboard. "
+                        f"Author the PUBLIC-ONLY spec yourself per the "
+                        f"persona-consult-dispatch skill — no names, places, amounts, "
+                        f"employers, account types or family details. Read the raw "
+                        f"question in the private case file, then dispatch:\n"
+                        f"  python3 scripts/consult_create.py --persona {persona} "
+                        f"--case {key} --question \"<raw question>\" "
+                        f"--public-question \"<your public restatement>\" "
+                        f"--jurisdictions {','.join(codes)}\n"
+                        f"Never put the raw question in the spec. The script's term scan "
+                        f"is only a tripwire, not the sanitizer."
+                    ),
+                    "",
+                    session_key=key,
+                )
+            )
+        except Exception as exc:
+            logger.warning("Could not wake Sarathy for consult {}: {}", key, exc)
+        return web.json_response({"key": key, "caseId": case_id, "status": "drafting"})
 
     async def _api_consult_followup(self, request: web.Request) -> web.Response:
-        """POST /api/consult/followup — triage a follow-up on the same case."""
+        """POST /api/consult/followup — hand the follow-up to Sarathy.
+
+        Same rule as create: Sarathy authors the public restatement and decides
+        inline versus a new job. The dashboard never renders a spec from raw text.
+        """
         if not self.session_manager:
             return web.json_response({"error": "sessions unavailable"}, status=503)
         try:
@@ -3446,32 +3481,28 @@ class DashboardChannel(BaseChannel):
             return web.json_response({"error": "invalid consult key"}, status=400)
         if not question:
             return web.json_response({"error": "question is required"}, status=400)
-
-        payload, failure = await self._run_consult_script(
-            "consult_followup.py", "--case", key, "--question", question
-        )
-        if failure or payload is None:
-            return web.json_response({"error": failure or "could not triage follow-up"}, status=400)
-        mode = payload.get("mode")
-        if mode == "inline":
-            answer = str(payload.get("answer") or "").strip()
-            if answer:
-                try:
-                    self._append_consult_turn(key, question, answer)
-                except Exception as exc:
-                    logger.warning("Could not append inline follow-up to {}: {}", key, exc)
-        elif mode == "new_job":
-            try:
-                self._append_consult_turn(
-                    key,
-                    question,
-                    f"New consult job #{payload.get('jobId')} running.",
+        try:
+            await self.bus.publish_inbound(
+                self._inbound(
+                    (
+                        f"[consult follow-up] New follow-up on case {key}:\n"
+                        f"\"\"\"{question}\"\"\"\n"
+                        f"Triage per the persona-consult-dispatch skill. If the case "
+                        f"file already answers it, answer inline. Otherwise author a "
+                        f"PUBLIC-ONLY restatement and dispatch:\n"
+                        f"  python3 scripts/consult_followup.py --case {key} "
+                        f"--question \"<raw follow-up>\" "
+                        f"--public-question \"<public original>\" "
+                        f"--public-followup \"<public follow-up>\"\n"
+                        f"Never put raw personal text in the spec."
+                    ),
+                    "",
+                    session_key=key,
                 )
-            except Exception as exc:
-                logger.warning("Could not append follow-up dispatch to {}: {}", key, exc)
-        else:
-            return web.json_response({"error": "consult script returned an unknown mode"}, status=400)
-        return web.json_response(payload)
+            )
+        except Exception as exc:
+            logger.warning("Could not wake Sarathy for follow-up {}: {}", key, exc)
+        return web.json_response({"mode": "drafting", "key": key})
 
     async def _api_sessions_archive(self, request: web.Request) -> web.Response:
         """GET /api/sessions/archive — the archive browser's list.

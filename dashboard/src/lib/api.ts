@@ -207,23 +207,29 @@ export const api = {
   consultCase: (key: string) =>
     request<ConsultCaseDetail>(`/api/consult/case?key=${encodeURIComponent(key)}`),
 
-  /** Open a case and dispatch its consult job — all from inside the tab. */
+  /**
+   * Open a consult case. The dashboard opens the PRIVATE case file and hands
+   * authoring to Sarathy — he writes the public spec and dispatches. The
+   * response carries the case key; the job appears once he dispatches.
+   */
   consultCreate: (data: { persona: string; question: string; jurisdictions: string[] }) =>
     request<{
       key: string;
       caseId: string;
-      jobId: number;
-      casePath: string;
+      status?: string;
+      jobId?: number;
+      casePath?: string;
     }>("/api/consult/create", {
       method: "POST",
       body: JSON.stringify(data),
     }),
 
-  /** Triage a follow-up: inline answer, or a new job on the same case. */
+  /** Triage a follow-up: Sarathy answers inline or dispatches a new job. */
   consultFollowup: (data: { key: string; question: string }) =>
     request<
       | { mode: "inline"; answer: string; path: string }
       | { mode: "new_job"; jobId: number; key: string }
+      | { mode: "drafting"; key: string }
     >("/api/consult/followup", {
       method: "POST",
       body: JSON.stringify(data),

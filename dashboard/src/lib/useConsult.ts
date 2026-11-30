@@ -259,6 +259,30 @@ export function useConsult(initialKey: string | null = null) {
             setDetail(fresh);
             void loadBrief(fresh, true);
           }
+        } else if (result.mode === "drafting") {
+          // The dashboard handed the follow-up to Sarathy: he triages, authors
+          // the public restatement and dispatches. Poll for the answer.
+          setMessages((prev) => [
+            ...prev.filter((message) => message !== optimistic),
+            optimistic,
+            {
+              role: "assistant",
+              content:
+                "Sarathy is drafting the brief — public material only. I'll report back when it lands.",
+              bubbleId: `consult-drafting-${Date.now()}`,
+            },
+          ]);
+          const answer = await waitForNewAnswer(key, briefRef.current?.answer ?? "");
+          if (answer && mounted.current && selectedKeyRef.current === key) {
+            setMessages((prev) => [
+              ...prev,
+              {
+                role: "assistant",
+                content: answer,
+                bubbleId: `consult-job-answer-${Date.now()}`,
+              },
+            ]);
+          }
         } else {
           setMessages((prev) => [
             ...prev.filter((message) => message !== optimistic),

@@ -3484,14 +3484,25 @@ class DashboardChannel(BaseChannel):
             return web.json_response({"error": "invalid consult key"}, status=400)
         if not question:
             return web.json_response({"error": "question is required"}, status=400)
+        # File the raw follow-up in the transcript so the thread shows the
+        # question the operator actually asked. The agent's turn appends the
+        # public-restatement wrapper; the SPA filters that wrapper out.
+        try:
+            session = self.session_manager.get_or_create(key)
+            session.add_message("user", question)
+            self.session_manager.save(session)
+        except Exception as exc:
+            logger.warning("Could not file follow-up in {}: {}", key, exc)
         try:
             await self.bus.publish_inbound(
                 self._inbound(
                     (
                         f"[consult follow-up] New follow-up on case {key}:\n"
                         f"\"\"\"{question}\"\"\"\n"
-                        f"Triage per the persona-consult-dispatch skill. If the case "
-                        f"file already answers it, answer inline. Otherwise author a "
+                        f"Triage per the persona-consult-dispatch skill. FIRST check "
+                        f"whether the case file and its prior advice already answer "
+                        f"this — if they do, answer inline in this thread. Only if the "
+                        f"follow-up needs NEW law or a new artifact, author a "
                         f"PUBLIC-ONLY restatement and dispatch:\n"
                         f"  python3 scripts/consult_followup.py --case {key} "
                         f"--question \"<raw follow-up>\" "

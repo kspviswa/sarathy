@@ -48,7 +48,7 @@ export function groupConsultThreads(threads: ConsultThread[]): ConsultThreadGrou
  * turn is dropped at render time — the stored session is untouched.
  */
 const CONSULT_DISPATCH_TURN =
-  /^(?:\[case opened\]|consult dispatched\b|\[case opened\]\s*consult dispatched\b)/i;
+  /^(?:\[case opened\]|\[consult follow-up\]|consult dispatched\b|\[case opened\]\s*consult dispatched\b)/i;
 
 export function isConsultDispatchTurn(content: string): boolean {
   return CONSULT_DISPATCH_TURN.test(cleanRenderedContent(content).trim());

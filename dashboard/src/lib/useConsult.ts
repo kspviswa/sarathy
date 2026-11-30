@@ -38,6 +38,9 @@ export function useConsult(initialKey: string | null = null) {
   const messagesRef = useRef<ChatMessage[]>([]);
   const selectedKeyRef = useRef<string | null>(initialKey);
   const briefRef = useRef<ConsultBrief | null>(null);
+  /** Set by the operator's Stop button; the follow-up wait loop checks it and
+   *  bails so the UI settles immediately instead of hanging on the poll. */
+  const stopRef = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -196,27 +199,55 @@ export function useConsult(initialKey: string | null = null) {
     setSelectedKey(key);
   }, []);
 
-  /** Wait for a NEW answer after a `new_job` follow-up, on the same thread. */
-  const waitForNewAnswer = useCallback(
-    async (key: string, baseline: string): Promise<string | null> => {
+  /**
+   * Wait for the follow-up's result on the same thread. Sarathy may answer
+   * inline (a new assistant message in the transcript) or dispatch a brief
+   * (a new `answer.md`). Whichever lands first wins; the operator's Stop
+   * button breaks the wait immediately.
+   */
+  const waitForFollowup = useCallback(
+    async (
+      key: string,
+      baselineAssistant: number,
+      baselineAnswer: string,
+    ): Promise<
+      | { kind: "message"; text: string }
+      | { kind: "answer"; text: string }
+      | { kind: "stopped" }
+      | { kind: "timeout" }
+    > => {
       for (let attempt = 0; attempt < COMPLETION_POLL_ATTEMPTS; attempt += 1) {
+        if (stopRef.current) return { kind: "stopped" };
         await new Promise((resolve) => setTimeout(resolve, COMPLETION_POLL_MS));
-        if (!mounted.current || selectedKeyRef.current !== key) return null;
+        if (!mounted.current || selectedKeyRef.current !== key) return { kind: "timeout" };
+        if (stopRef.current) return { kind: "stopped" };
         if (document.visibilityState !== "visible") continue;
+        // 1. An inline answer lands as a new assistant message in the transcript.
+        try {
+          const session = await api.session(key);
+          const assistants = toChatMessages(session?.messages ?? []).filter(
+            (message) => message.role === "assistant" && message.content?.trim(),
+          );
+          if (assistants.length > baselineAssistant) {
+            return { kind: "message", text: assistants[assistants.length - 1].content };
+          }
+        } catch {
+          /* keep polling — the transcript read is best-effort */
+        }
+        // 2. A dispatched brief lands as a new answer.md.
         try {
           const fresh = await api.consultCase(key);
           const next = await loadBrief(fresh, true);
-          if (!mounted.current || selectedKeyRef.current !== key) return null;
-          if (next?.answer?.trim() && next.answer !== baseline) {
+          if (next?.answer?.trim() && next.answer !== baselineAnswer) {
             setDetail(fresh);
             setBrief(next);
-            return next.answer;
+            return { kind: "answer", text: next.answer };
           }
         } catch {
           /* keep polling — the dispatch is still running */
         }
       }
-      return null;
+      return { kind: "timeout" };
     },
     [loadBrief],
   );
@@ -241,13 +272,24 @@ export function useConsult(initialKey: string | null = null) {
       // the consult transcript (spec 193 §G.25/26).
       setMessages((prev) => [...prev, optimistic]);
       setSending(true);
+      stopRef.current = false;
       try {
+        // Baseline the transcript and the answer so the wait can tell what is
+        // NEW. The server appends the raw question to the transcript before it
+        // wakes Sarathy, so the assistant count is the stable signal.
+        const baselineSession = await api.session(key).catch(() => null);
+        const baselineAssistant = toChatMessages(baselineSession?.messages ?? []).filter(
+          (message) => message.role === "assistant" && message.content?.trim(),
+        ).length;
+        const baselineAnswer = briefRef.current?.answer ?? "";
+
         const result = await api.consultFollowup({ key, question: content });
         if (!mounted.current || selectedKeyRef.current !== key) return;
+
         if (result.mode === "inline") {
+          // The server answered synchronously — show it and refresh.
           setMessages((prev) => [
-            ...prev.filter((message) => message !== optimistic),
-            optimistic,
+            ...prev,
             {
               role: "assistant",
               content: result.answer,
@@ -255,52 +297,68 @@ export function useConsult(initialKey: string | null = null) {
             },
           ]);
           const fresh = await api.consultCase(key).catch(() => null);
-          if (mounted.current && fresh && selectedKeyRef.current === key) {
+          if (fresh) {
             setDetail(fresh);
             void loadBrief(fresh, true);
           }
-        } else if (result.mode === "drafting") {
-          // The dashboard handed the follow-up to Sarathy: he triages, authors
-          // the public restatement and dispatches. Poll for the answer.
-          setMessages((prev) => [
-            ...prev.filter((message) => message !== optimistic),
-            optimistic,
-            {
-              role: "assistant",
-              content:
-                "Sarathy is drafting the brief — public material only. I'll report back when it lands.",
-              bubbleId: `consult-drafting-${Date.now()}`,
-            },
-          ]);
-          const answer = await waitForNewAnswer(key, briefRef.current?.answer ?? "");
-          if (answer && mounted.current && selectedKeyRef.current === key) {
+        } else {
+          // A legacy "new_job" response already knows a job was cut; show the
+          // running bubble. "drafting" means Sarathy is still triaging — the
+          // thinking indicator is enough, no placeholder bubble.
+          if (result.mode === "new_job") {
             setMessages((prev) => [
               ...prev,
               {
                 role: "assistant",
-                content: answer,
-                bubbleId: `consult-job-answer-${Date.now()}`,
+                content: `New consult job #${result.jobId} running. [Open job](#/jobs/${result.jobId})`,
+                bubbleId: `consult-running-${Date.now()}`,
               },
             ]);
           }
-        } else {
-          setMessages((prev) => [
-            ...prev.filter((message) => message !== optimistic),
-            optimistic,
-            {
-              role: "assistant",
-              content: `New consult job #${result.jobId} running. [Open job](#/jobs/${result.jobId})`,
-              bubbleId: `consult-running-${Date.now()}`,
-            },
-          ]);
-          const answer = await waitForNewAnswer(key, briefRef.current?.answer ?? "");
-          if (answer && mounted.current && selectedKeyRef.current === key) {
+          // Sarathy decides: answer inline, or dispatch a brief. Wait for
+          // whichever lands first — a new transcript message or a new answer.
+          const outcome = await waitForFollowup(key, baselineAssistant, baselineAnswer);
+          if (!mounted.current || selectedKeyRef.current !== key) return;
+          if (outcome.kind === "message") {
             setMessages((prev) => [
               ...prev,
               {
                 role: "assistant",
-                content: answer,
+                content: outcome.text,
+                bubbleId: `consult-inline-${Date.now()}`,
+              },
+            ]);
+            const fresh = await api.consultCase(key).catch(() => null);
+            if (fresh) {
+              setDetail(fresh);
+              void loadBrief(fresh, true);
+            }
+          } else if (outcome.kind === "answer") {
+            setMessages((prev) => [
+              ...prev,
+              {
+                role: "assistant",
+                content: outcome.text,
                 bubbleId: `consult-job-answer-${Date.now()}`,
+              },
+            ]);
+          } else if (outcome.kind === "stopped") {
+            setMessages((prev) => [
+              ...prev,
+              {
+                role: "assistant",
+                content: "Stopped.",
+                bubbleId: `consult-stopped-${Date.now()}`,
+              },
+            ]);
+          } else {
+            setMessages((prev) => [
+              ...prev,
+              {
+                role: "assistant",
+                content:
+                  "No answer came back in time. The brief may still be running — check the case.",
+                bubbleId: `consult-timeout-${Date.now()}`,
               },
             ]);
           }
@@ -317,12 +375,21 @@ export function useConsult(initialKey: string | null = null) {
         if (mounted.current) setSending(false);
       }
     },
-    [loadThreads, loadBrief, selectedKey, waitForNewAnswer],
+    [loadThreads, loadBrief, selectedKey, waitForFollowup],
   );
 
   const stop = useCallback(async () => {
-    if (!selectedKey) return;
-    await api.stopChat(selectedKey);
+    // Break the wait loop first so the UI settles even if the network call
+    // hangs; then ask the gateway to cancel the running turn.
+    stopRef.current = true;
+    if (mounted.current) setSending(false);
+    if (selectedKey) {
+      try {
+        await api.stopChat(selectedKey);
+      } catch {
+        /* the local stop already cleared the UI */
+      }
+    }
   }, [selectedKey]);
 
   const selectedThread = useMemo(

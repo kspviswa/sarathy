@@ -2730,7 +2730,7 @@ wheels = [
 
 [[package]]
 name = "sarathy"
-version = "0.22.9"
+version = "0.22.11"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },

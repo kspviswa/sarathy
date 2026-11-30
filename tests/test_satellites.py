@@ -7,6 +7,7 @@ import json
 import math
 import struct
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -449,7 +450,7 @@ async def test_filler_cue_plays_chime_not_phrase(tmp_path, monkeypatch):
             assert audio > 0, "cue PCM must reach the device"
             assert "Let me look that up." not in texts
 
-            await channel.send(_out(chat_id, "Done.", _final=True))
+            await channel.send(_out(channel, chat_id, "Done.", _final=True))
             rest = await _collect_until_idle(ws)
             assert any(f.get("type") == "tts.done" for f in rest)
         finally:
@@ -538,8 +539,13 @@ def _sentence_texts(frames: list[dict]) -> list[str]:
     return [f["text"] for f in frames if f.get("type") == "tts.sentence"]
 
 
-def _out(chat_id: str, content: str, **flags: bool) -> OutboundMessage:
-    meta: dict = {"device_id": "x", "wake_id": "w", "satellite": True}
+def _out(channel, chat_id: str, content: str, **flags: bool) -> OutboundMessage:
+    turn = channel._turns.get(chat_id)
+    meta: dict = {
+        "device_id": "x",
+        "wake_id": turn.wake_id if turn else "w",
+        "satellite": True,
+    }
     meta.update(flags)
     return OutboundMessage(
         channel="satellites",
@@ -559,7 +565,7 @@ async def test_streamed_reply_speaks_once(tmp_path):
         try:
             early: list[str] = []
             for prefix in THREE_SENTENCE_PREFIXES:
-                await channel.send(_out(chat_id, prefix, _progress=True))
+                await channel.send(_out(channel, chat_id, prefix, _progress=True))
                 while True:
                     try:
                         msg = await asyncio.wait_for(ws.receive(), timeout=0.15)
@@ -580,7 +586,7 @@ async def test_streamed_reply_speaks_once(tmp_path):
                 "Roads may be icy.",
             ]
 
-            await channel.send(_out(chat_id, THREE_SENTENCE, _final=True))
+            await channel.send(_out(channel, chat_id, THREE_SENTENCE, _final=True))
             rest = await _collect_until_idle(ws)
             all_texts = early + _sentence_texts(rest)
             assert all_texts == [
@@ -604,7 +610,7 @@ async def test_final_only_reply_speaks_once(tmp_path):
     try:
         ws, chat_id = await _open_live_turn(channel, bus, client, device_id="s2")
         try:
-            await channel.send(_out(chat_id, THREE_SENTENCE, _final=True))
+            await channel.send(_out(channel, chat_id, THREE_SENTENCE, _final=True))
             frames = await _collect_until_idle(ws)
             texts = _sentence_texts(frames)
             assert texts == [
@@ -630,8 +636,8 @@ async def test_seal_then_final_speaks_each_once(tmp_path):
     try:
         ws, chat_id = await _open_live_turn(channel, bus, client, device_id="s3")
         try:
-            await channel.send(_out(chat_id, seal, _progress=True, _seal=True))
-            await channel.send(_out(chat_id, final, _final=True))
+            await channel.send(_out(channel, chat_id, seal, _progress=True, _seal=True))
+            await channel.send(_out(channel, chat_id, final, _final=True))
             frames = await _collect_until_idle(ws)
             texts = _sentence_texts(frames)
             assert texts == [seal, final]
@@ -653,13 +659,14 @@ async def test_tool_hints_are_silent(tmp_path):
         ws, chat_id = await _open_live_turn(channel, bus, client, device_id="s4")
         try:
             await channel.send(
-                _out(chat_id, "It is clear tonight.", _progress=True)
+                _out(channel, chat_id, "It is clear tonight.", _progress=True)
             )
             await channel.send(
-                _out(chat_id, hint, _progress=True, _tool_hint=True)
+                _out(channel, chat_id, hint, _progress=True, _tool_hint=True)
             )
             await channel.send(
                 _out(
+                    channel,
                     chat_id,
                     "It is clear tonight. Bring a jacket.",
                     _progress=True,
@@ -667,13 +674,14 @@ async def test_tool_hints_are_silent(tmp_path):
             )
             await channel.send(
                 _out(
+                    channel,
                     chat_id,
                     "🖼️ Preparing image…",
                     _progress=True,
                     _tool_hint=True,
                 )
             )
-            await channel.send(_out(chat_id, THREE_SENTENCE, _final=True))
+            await channel.send(_out(channel, chat_id, THREE_SENTENCE, _final=True))
             frames = await _collect_until_idle(ws)
             texts = _sentence_texts(frames)
             assert texts == [
@@ -705,7 +713,7 @@ async def test_no_fragment_speech(tmp_path):
                 "The weather is clear",
                 "The weather is clear tonight",
             ):
-                await channel.send(_out(chat_id, prefix, _progress=True))
+                await channel.send(_out(channel, chat_id, prefix, _progress=True))
                 while True:
                     try:
                         msg = await asyncio.wait_for(ws.receive(), timeout=0.15)
@@ -722,7 +730,7 @@ async def test_no_fragment_speech(tmp_path):
             assert early == [], f"fragment spoken early: {early}"
 
             await channel.send(
-                _out(chat_id, "The weather is clear tonight.", _final=True)
+                _out(channel, chat_id, "The weather is clear tonight.", _final=True)
             )
             frames = await _collect_until_idle(ws)
             texts = early + _sentence_texts(frames)
@@ -745,7 +753,7 @@ async def test_streaming_config_false_still_speaks_final(tmp_path):
     try:
         ws, chat_id = await _open_live_turn(channel, bus, client, device_id="s6")
         try:
-            await channel.send(_out(chat_id, THREE_SENTENCE, _final=True))
+            await channel.send(_out(channel, chat_id, THREE_SENTENCE, _final=True))
             frames = await _collect_until_idle(ws)
             texts = _sentence_texts(frames)
             assert texts == [
@@ -771,8 +779,8 @@ async def test_seal_final_shared_prefix_no_double_speak(tmp_path):
     try:
         ws, chat_id = await _open_live_turn(channel, bus, client, device_id="s7")
         try:
-            await channel.send(_out(chat_id, seal, _progress=True, _seal=True))
-            await channel.send(_out(chat_id, final, _final=True))
+            await channel.send(_out(channel, chat_id, seal, _progress=True, _seal=True))
+            await channel.send(_out(channel, chat_id, final, _final=True))
             frames = await _collect_until_idle(ws)
             texts = _sentence_texts(frames)
             assert texts == [
@@ -789,3 +797,135 @@ async def test_seal_final_shared_prefix_no_double_speak(tmp_path):
     finally:
         await client.close()
         await channel.stop()
+
+
+# ---------------------------------------------------------------------------
+# stop / interrupt (server-side guarantee)
+# ---------------------------------------------------------------------------
+
+
+def test_is_stop_intent():
+    from sarathy.channels.satellites import is_stop_intent
+
+    assert is_stop_intent("stop")
+    assert is_stop_intent("Stop!")
+    assert is_stop_intent("stop now")
+    assert is_stop_intent("pause the music")
+    assert is_stop_intent("shut up")
+    assert not is_stop_intent("stop the timer")
+    assert not is_stop_intent("what time is it")
+    assert not is_stop_intent("")
+
+
+@pytest.mark.asyncio
+async def test_stop_intent_speaks_stopped_and_skips_agent(tmp_path):
+    """A plain "stop" is acknowledged by the channel; no agent dispatch."""
+    channel, bus, _sm = _make_channel(tmp_path, stt_text="stop")
+    client = await _start_client(channel)
+    try:
+        ws = await client.ws_connect("/satellites/ws?device_id=stop1")
+        await ws.send_json({"type": "device.hello", "device_id": "stop1"})
+        await asyncio.wait_for(ws.receive_json(), timeout=3)  # hello.ok
+        await ws.send_json({"type": "listen.start"})
+        await asyncio.wait_for(ws.receive_json(), timeout=3)  # listening
+        await ws.send_bytes(_pcm_tone(0.3))
+        await ws.send_json({"type": "listen.stop"})
+        frames = await _collect_until_idle(ws)
+        texts = _sentence_texts(frames)
+        assert "Stopped." in texts, texts
+        # The agent must not be invoked for a stop command.
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(bus.consume_inbound(), timeout=0.3)
+    finally:
+        await ws.close()
+        await client.close()
+        await channel.stop()
+
+
+@pytest.mark.asyncio
+async def test_new_wake_interrupts_previous_turn(tmp_path):
+    """A second listen.start closes the live turn and marks the new one interrupted."""
+    channel, bus, _sm = _make_channel(tmp_path)
+    client = await _start_client(channel)
+    try:
+        ws, chat_id = await _open_live_turn(channel, bus, client, device_id="int1")
+        turn_a = channel._turns[chat_id]
+        try:
+            await ws.send_json({"type": "listen.start"})
+            await asyncio.wait_for(ws.receive_json(), timeout=3)  # listening
+            assert turn_a.closed is True
+            turn_b = channel._turns[chat_id]
+            assert turn_b is not turn_a
+            assert turn_b.interrupted is True
+        finally:
+            await ws.close()
+    finally:
+        await client.close()
+        await channel.stop()
+
+
+@pytest.mark.asyncio
+async def test_stale_wake_id_dropped(tmp_path):
+    """A reply stamped with a superseded wake_id must never be spoken."""
+    channel, bus, _sm = _make_channel(tmp_path)
+    client = await _start_client(channel)
+    try:
+        ws, chat_id = await _open_live_turn(channel, bus, client, device_id="stale1")
+        try:
+            stale = OutboundMessage(
+                channel="satellites",
+                chat_id=chat_id,
+                content="Stale answer.",
+                metadata={
+                    "wake_id": "20990101-000000-deadbeef",
+                    "satellite": True,
+                },
+            )
+            await channel.send(stale)
+            frames: list[dict] = []
+            try:
+                while True:
+                    msg = await asyncio.wait_for(ws.receive(), timeout=0.3)
+                    if msg.type.name == "TEXT":
+                        frames.append(json.loads(msg.data))
+            except asyncio.TimeoutError:
+                pass
+            assert not [f for f in frames if f.get("type") == "tts.sentence"]
+        finally:
+            await ws.close()
+    finally:
+        await client.close()
+        await channel.stop()
+
+
+def _long_pcm(seconds: float = 2.0, sr: int = 24000) -> bytes:
+    n = int(seconds * sr)
+    return b"".join(
+        struct.pack("<h", int(8000 * math.sin(2 * math.pi * 220 * i / sr)))
+        for i in range(n)
+    )
+
+
+@pytest.mark.asyncio
+async def test_stream_pcm_stops_when_turn_closes(tmp_path):
+    """_stream_pcm aborts mid-buffer the moment the turn is closed.
+
+    On a real puck TCP backpressure paces the stream to playback speed, so a
+    close lands while chunks are still pending. A local test client drains
+    instantly, so we exercise the guard directly with a fake socket.
+    """
+    channel, _bus, _sm = _make_channel(tmp_path)
+    turn = SimpleNamespace(closed=False)
+    sent = []
+
+    async def send_bytes(chunk: bytes) -> None:
+        sent.append(chunk)
+        if len(sent) == 2:
+            turn.closed = True  # simulate the interrupt arriving mid-stream
+
+    turn.ws = SimpleNamespace(closed=False, send_bytes=send_bytes)
+    pcm = _long_pcm(2.0)
+    await channel._stream_pcm(turn, pcm)
+    # 100 ms chunks at 24 kHz => 20 chunks for 2 s. We must stop at 2.
+    assert len(sent) == 2, len(sent)
+    assert sum(len(c) for c in sent) < len(pcm)

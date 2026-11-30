@@ -1221,6 +1221,24 @@ class AgentLoop:
         )
         return task
 
+    async def cancel_session_tasks(self, session_key: str) -> int:
+        """Cancel the active dispatch task(s) for one session.
+
+        Public hook for channels that need to interrupt a turn without a text
+        ``/stop`` (the satellites puck closes the turn on a new wake). Returns
+        the number of tasks cancelled. Mirrors ``_handle_stop`` minus the
+        outbound acknowledgement, which the caller owns.
+        """
+        tasks = self._active_tasks.pop(session_key, [])
+        cancelled = sum(1 for t in tasks if not t.done() and t.cancel())
+        for t in tasks:
+            try:
+                await t
+            except (asyncio.CancelledError, Exception):
+                pass
+        await self.subagents.cancel_by_session(session_key)
+        return cancelled
+
     async def _handle_stop(self, msg: InboundMessage) -> None:
         """Cancel all active tasks and subagents for the session."""
         tasks = self._active_tasks.pop(msg.session_key, [])

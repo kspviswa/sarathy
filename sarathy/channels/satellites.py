@@ -80,6 +80,41 @@ def is_empty_transcript(text: str) -> bool:
     return not text or bool(_EMPTY_TRANSCRIPT.match(text.strip()))
 
 
+# Exact phrases that mean "stop whatever is playing". Deliberately a closed
+# set: "stop" is such a common word in normal speech that a prefix match would
+# misfire ("stop by later", "stop the timer"). A puck user saying "stop" means
+# stop, so we accept the short forms and nothing else.
+_STOP_PHRASES = {
+    "stop",
+    "stop now",
+    "stop please",
+    "stop playing",
+    "stop the music",
+    "stop music",
+    "stop the song",
+    "stop the radio",
+    "stop radio",
+    "stop everything",
+    "stop it",
+    "pause",
+    "pause the music",
+    "pause music",
+    "quiet",
+    "silence",
+    "shut up",
+    "enough",
+    "that's enough",
+    "thats enough",
+    "no more",
+}
+
+
+def is_stop_intent(text: str) -> bool:
+    """True when the transcript is a plain request to stop playback."""
+    t = " ".join((text or "").lower().replace("\u2019", "'").split())
+    return t.strip(" .!?,") in _STOP_PHRASES
+
+
 def pop_complete_sentences(buf: str) -> tuple[list[str], str]:
     """Split ``buf`` into complete sentences and an incomplete remainder."""
     if not buf.strip():
@@ -196,6 +231,7 @@ class _LiveTurn:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     filler_task: asyncio.Task | None = None
     closed: bool = False
+    interrupted: bool = False  # this turn began by cutting off a previous one
 
 
 class SatellitesChannel(BaseChannel):
@@ -371,11 +407,17 @@ class SatellitesChannel(BaseChannel):
             },
         )
 
-    async def _stream_pcm(self, ws: web.WebSocketResponse, pcm: bytes) -> None:
+    async def _stream_pcm(self, turn: _LiveTurn, pcm: bytes) -> None:
+        """Stream PCM in 100 ms chunks, aborting the instant the turn closes.
+
+        A new ``listen.start`` (button press or wake word) closes the current
+        turn. Checking ``turn.closed`` per chunk means "stop" halts voice,
+        music and radio within one chunk instead of playing out the buffer.
+        """
         for i in range(0, len(pcm), CHUNK_BYTES):
-            if ws.closed:
+            if turn.closed or turn.ws.closed:
                 return
-            await ws.send_bytes(pcm[i : i + CHUNK_BYTES])
+            await turn.ws.send_bytes(pcm[i : i + CHUNK_BYTES])
             await asyncio.sleep(0)  # yield
 
     async def _speak_sentence(self, turn: _LiveTurn, text: str) -> None:
@@ -398,7 +440,7 @@ class SatellitesChannel(BaseChannel):
             },
         )
         if pcm:
-            await self._stream_pcm(turn.ws, pcm)
+            await self._stream_pcm(turn, pcm)
         await self._send_json(turn.ws, {"type": "tts.sentence_end", "seq": seq})
 
     async def _speak_text(self, turn: _LiveTurn, text: str) -> None:
@@ -458,6 +500,20 @@ class SatellitesChannel(BaseChannel):
         if self._turns.get(turn.chat_id) is turn:
             self._turns.pop(turn.chat_id, None)
 
+    async def _cancel_agent_task(self, session_key: str) -> None:
+        """Cancel the in-flight agent task for an interrupted turn, if any.
+
+        Best-effort: the channel must not depend on the agent exposing this
+        hook (tests inject a stub agent), so a missing method is a no-op.
+        """
+        cancel = getattr(self.agent, "cancel_session_tasks", None)
+        if cancel is None:
+            return
+        try:
+            await cancel(session_key)
+        except Exception as e:
+            logger.warning("Satellites: failed to cancel task {}: {}", session_key, e)
+
     async def _filler_watch(self, turn: _LiveTurn) -> None:
         try:
             await asyncio.sleep(self.config.filler_after_s)
@@ -484,7 +540,7 @@ class SatellitesChannel(BaseChannel):
                     },
                 )
                 if pcm:
-                    await self._stream_pcm(turn.ws, pcm)
+                    await self._stream_pcm(turn, pcm)
                 await self._send_json(
                     turn.ws, {"type": "tts.sentence_end", "seq": seq}
                 )
@@ -501,6 +557,12 @@ class SatellitesChannel(BaseChannel):
         if turn is None or turn.closed or turn.ws.closed:
             return
         meta = msg.metadata or {}
+        # A reply carries the wake_id it was produced for. If a newer turn has
+        # replaced the one it belongs to, drop it: the interrupted agent must
+        # not speak its stale answer over the new request.
+        wake_id = meta.get("wake_id")
+        if wake_id and turn.wake_id and wake_id != turn.wake_id:
+            return
         if meta.get("_turn_state") or meta.get("_thinking"):
             return
         if meta.get("_tool_hint") and not meta.get("_seal") and not meta.get("_final"):
@@ -647,8 +709,15 @@ class SatellitesChannel(BaseChannel):
                 elif t == "heartbeat":
                     pass
                 elif t == "listen.start":
+                    interrupted = False
                     if current is not None and not current.closed:
+                        # A new wake interrupts whatever the previous turn was
+                        # doing: close it (the PCM loop stops within one chunk)
+                        # and cancel its agent task so it stops generating.
+                        interrupted = True
+                        old_key = current.session_key
                         await self._cleanup_turn(current)
+                        await self._cancel_agent_task(old_key)
                     wake_id = mint_wake_id()
                     session_key = f"satellites:{device_id}:{wake_id}"
                     current = _LiveTurn(
@@ -658,6 +727,7 @@ class SatellitesChannel(BaseChannel):
                         session_key=session_key,
                         chat_id=chat_id,
                         listening=True,
+                        interrupted=interrupted,
                     )
                     self._turns[chat_id] = current
                     await self._send_state(ws, "listening")
@@ -676,14 +746,36 @@ class SatellitesChannel(BaseChannel):
                     await self._send_state(ws, "thinking")
 
                     transcript = await asyncio.to_thread(self._transcribe, pcm)
+
+                    # A plain "stop" needs no agent round-trip. The previous
+                    # turn's audio already halted when listen.start closed it;
+                    # this is the acknowledgement. Handling it here also keeps
+                    # a stop command from being mistaken for a new request.
+                    if is_stop_intent(transcript):
+                        await self._send_json(
+                            ws, {"type": "stt.final", "text": transcript}
+                        )
+                        await self._speak_text(current, "Stopped.")
+                        await self._send_json(ws, {"type": "tts.done"})
+                        await self._send_state(ws, "idle")
+                        await self._cleanup_turn(current)
+                        current = None
+                        continue
+
                     if is_empty_transcript(transcript):
                         await self._send_json(
                             ws, {"type": "stt.final", "text": ""}
                         )
                         # No session for empty/garbage — just speak and idle.
-                        await self._speak_text(
-                            current, "I didn't catch that."
+                        # If this turn interrupted playback, silence almost
+                        # certainly means "stop", so acknowledge that instead
+                        # of complaining we didn't hear anything.
+                        phrase = (
+                            "Stopped."
+                            if current.interrupted
+                            else "I didn't catch that."
                         )
+                        await self._speak_text(current, phrase)
                         await self._send_json(ws, {"type": "tts.done"})
                         await self._send_state(ws, "idle")
                         await self._cleanup_turn(current)

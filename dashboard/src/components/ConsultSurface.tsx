@@ -1,7 +1,6 @@
 import { AlertCircle, ArrowLeft, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { ConsultAnswer } from "@/components/ConsultAnswer";
 import { ConsultIntro } from "@/components/ConsultIntro";
 import { ConsultWizard } from "@/components/ConsultWizard";
 import { PersonaBadge } from "@/components/PersonaBadge";
@@ -48,9 +47,9 @@ export function ConsultSurface({
   selectedKey,
   onSelect,
   detail,
-  detailLoading,
-  brief,
-  briefLoading,
+  detailLoading: _detailLoading,
+  brief: _brief,
+  briefLoading: _briefLoading,
   messages,
   transcriptLoading,
   streaming,
@@ -67,6 +66,7 @@ export function ConsultSurface({
   onSelect: (key: string | null) => void;
   detail: ConsultCaseDetail | null;
   detailLoading: boolean;
+  /** Kept for the artifacts/sources panel consumers; not turn-zero content. */
   brief: ConsultBrief | null;
   briefLoading: boolean;
   messages: ChatMessage[];
@@ -81,6 +81,9 @@ export function ConsultSurface({
   refreshThreads: () => Promise<void>;
   renderChat: (props: ConsultChatProps) => ReactNode;
 }) {
+  void _detailLoading;
+  void _brief;
+  void _briefLoading;
   const isMobile = variant === "mobile";
   // "New consult" is local to this tab (spec 193 §B.7). It must never bubble to
   // an app shell that switches sections.
@@ -181,23 +184,14 @@ export function ConsultSurface({
     </div>
   );
 
-  // Turn zero lives INSIDE ChatView's scroll container (spec 193 §A): one
-  // scrollbar, intro then answer, then the follow-up messages. A case with no
-  // answer.md yet shows only the intro; completion fills the answer in place.
-  const hasAnswer = Boolean(brief?.answer?.trim());
+  // The intro card is the only pinned leading content (spec 200 §G). Answers
+  // live in the transcript as assistant messages — never pinned above it —
+  // so a second research job cannot erase a first answer from the view.
+  // `brief` / loading flags stay on the props surface for the artifacts panel
+  // and parent hooks; they are no longer rendered as turn-zero answer content.
   const leading = selectedKey ? (
     <div className="flex w-full min-w-0 flex-col gap-3 pb-1">
-      <ConsultIntro thread={selected} detail={detail} hasAnswer={hasAnswer} />
-      {hasAnswer ? (
-        <ConsultAnswer
-          thread={selected}
-          detail={detail}
-          brief={brief}
-          loading={detailLoading || briefLoading}
-          onOpenFile={onOpenFiles}
-          onSend={(message) => onSend(message)}
-        />
-      ) : null}
+      <ConsultIntro thread={selected} detail={detail} />
     </div>
   ) : null;
 
@@ -213,7 +207,7 @@ export function ConsultSurface({
         onNewConsult: () => setWizardOpen(true),
         onOpenFile: onOpenFiles,
         leading,
-        leadingAfterFirst: true,
+        leadingAfterFirst: false,
       })}
     </div>
   ) : (

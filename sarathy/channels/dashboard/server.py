@@ -410,6 +410,71 @@ def _parse_consult_timeline_job(path: Path) -> int | None:
     return found
 
 
+def _parse_consult_intro(path: Path) -> dict | None:
+    """Parse `intro.md` — the only source of Consult status-card fields (spec 200 §A/F)."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+    match = _CONSULT_YAML_RE.search(text)
+    if match is None:
+        return None
+
+    lines = match.group(1).splitlines()
+    parsed: dict = {}
+    for index, line in enumerate(lines):
+        if ":" not in line or line.lstrip().startswith("- "):
+            continue
+        key, _, raw = line.partition(":")
+        field = key.strip()
+        if not field or field != key.strip():
+            continue
+        if field == "jurisdictions":
+            value = _consult_yaml_list(raw, lines, index)
+        else:
+            value = _consult_yaml_value(raw)
+        if value is not None:
+            parsed[field] = value
+
+    card_match = re.search(r"^##\s+Card\s*\n(.*?)(?=^##\s|\Z)", text, re.M | re.S)
+    body = card_match.group(1).strip() if card_match else ""
+
+    intro: dict = {"body": body}
+    for field in (
+        "case_id",
+        "persona",
+        "status",
+        "opened",
+        "updated",
+        "job",
+        "job_status",
+    ):
+        if field in parsed:
+            intro[field] = parsed[field]
+    if "jurisdictions" in parsed:
+        intro["jurisdictions"] = parsed["jurisdictions"]
+
+    # Normalise blank/placeholder job fields to absent.
+    job_raw = intro.get("job")
+    if isinstance(job_raw, str):
+        job_raw = job_raw.strip()
+        if not job_raw or job_raw in {"—", "-", "#"}:
+            intro.pop("job", None)
+        else:
+            job_match = re.fullmatch(r"#?(\d+)", job_raw)
+            if job_match:
+                intro["job"] = int(job_match.group(1))
+            else:
+                intro.pop("job", None)
+
+    job_status = intro.get("job_status")
+    if isinstance(job_status, str) and not job_status.strip():
+        intro.pop("job_status", None)
+
+    return intro or None
+
+
 def _yaml_scalar(raw: str) -> str | None:
     """A single scalar from a manifest line — inline comments removed."""
     value = raw.strip()
@@ -1563,6 +1628,7 @@ class DashboardChannel(BaseChannel):
         app.router.add_get("/api/consult/case", self._api_consult_case)
         app.router.add_post("/api/consult/create", self._api_consult_create)
         app.router.add_post("/api/consult/followup", self._api_consult_followup)
+        app.router.add_post("/api/consult/append", self._api_consult_append)
         app.router.add_get("/api/sessions/archive", self._api_sessions_archive)
         app.router.add_get("/api/session", self._api_session_messages)
         app.router.add_get("/api/session/drift", self._api_session_drift)
@@ -3172,62 +3238,148 @@ class DashboardChannel(BaseChannel):
                 entries.append(_persona_entry(root, path.name))
         return web.json_response({"personas": entries})
 
+    def _consult_job_row(self, job_id: int | None) -> dict | None:
+        """Look up a jobs.db row for a consult job id. Missing db/row → None."""
+        if job_id is None:
+            return None
+        conn = self._open_jobs_db(self._jobs_db_path())
+        if conn is None:
+            return None
+        try:
+            row = conn.execute(
+                "SELECT id, status, title, created_at, updated_at FROM jobs WHERE id=?",
+                (job_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            return {
+                "id": row["id"],
+                "status": row["status"],
+                "title": row["title"],
+                "created_at": row["created_at"],
+                "updated_at": row["updated_at"],
+            }
+        except Exception as exc:
+            logger.warning("Could not read consult job {}: {}", job_id, exc)
+            return None
+        finally:
+            conn.close()
+
+    def _enrich_consult_session(self, key: str) -> tuple[int, str | None, str | None, str | None]:
+        """Optional session enrichment for a consult thread (spec 200 §E)."""
+        count = 0
+        preview = None
+        topic = None
+        updated_at = None
+        try:
+            session = self.session_manager.read_session(key) if self.session_manager else None
+        except Exception:
+            session = None
+        if session is None:
+            return count, preview, topic, updated_at
+        messages = getattr(session, "messages", None) or []
+        count = len(messages)
+        meta = getattr(session, "metadata", None) or {}
+        topic = meta.get("topic") or None
+        updated = getattr(session, "updated_at", None)
+        if updated is not None:
+            updated_at = updated.isoformat() if hasattr(updated, "isoformat") else str(updated)
+        for message in messages:
+            if message.get("role") != "user":
+                continue
+            _, body = split_quotes(message_text(message.get("content", "")))
+            body = " ".join(body.split())
+            if body:
+                preview = body[:280]
+                break
+        return count, preview, topic, updated_at
+
     async def _api_consult_threads(self, request: web.Request) -> web.Response:
+        """List every case folder on disk — session is optional enrichment only."""
         if not self.session_manager:
             return web.json_response({"error": "sessions unavailable"}, status=503)
 
+        personas_root = self._consult_personas_root().resolve()
         threads: list[dict] = []
-        for info in self.session_manager.list_sessions():
-            key = str(info.get("key") or "")
-            if _consult_key_parts(key) is None:
+        try:
+            persona_dirs = sorted(personas_root.iterdir(), key=lambda path: path.name)
+        except OSError:
+            persona_dirs = []
+
+        for persona_dir in persona_dirs:
+            if (
+                not persona_dir.is_dir()
+                or persona_dir.name.startswith("_")
+                or persona_dir.name == "active"
+            ):
                 continue
-            persona, case_id = _consult_key_parts(key)
-            assert persona is not None and case_id is not None
-
-            case = None
+            if not _persona_slug_ok(persona_dir.name):
+                continue
+            if not (persona_dir / "PERSONA.md").is_file():
+                continue
+            cases_dir = persona_dir / "cases"
+            if not cases_dir.is_dir():
+                continue
             try:
-                case_dir, _, _ = self._consult_case_dir(key)
-                case = _parse_consult_case(case_dir / "case.md")
-            except (ValueError, OSError):
-                case = None
+                case_dirs = sorted(cases_dir.iterdir(), key=lambda path: path.name)
+            except OSError:
+                continue
+            for case_dir in case_dirs:
+                if not case_dir.is_dir() or case_dir.name.startswith("_"):
+                    continue
+                case_md = case_dir / "case.md"
+                if not case_md.is_file():
+                    continue
+                persona = persona_dir.name
+                case_id = case_dir.name
+                key = f"consult:{persona}/{case_id}"
+                case = _parse_consult_case(case_md)
+                intro = _parse_consult_intro(case_dir / "intro.md")
+                # Prefer intro.md card fields when present (spec 200 §E/F).
+                if intro is not None and case is not None:
+                    for field in ("status", "opened", "jurisdictions"):
+                        if field in intro:
+                            case[field] = intro[field]
+                elif intro is not None and case is None:
+                    case = {
+                        k: intro[k]
+                        for k in ("case_id", "persona", "status", "opened", "jurisdictions", "title")
+                        if k in intro
+                    } or None
 
-            preview = info.get("preview")
-            count = 0
-            try:
-                session = self.session_manager.read_session(key)
-            except Exception:
-                session = None
-            if session is not None:
-                messages = getattr(session, "messages", None) or []
-                count = len(messages)
-                if not preview:
-                    for message in messages:
-                        if message.get("role") != "user":
-                            continue
-                        _, body = split_quotes(message_text(message.get("content", "")))
-                        body = " ".join(body.split())
-                        if body:
-                            preview = body[:280]
-                            break
+                count, preview, topic, session_updated = self._enrich_consult_session(key)
+                updated_at = session_updated
+                if not updated_at and intro and intro.get("updated"):
+                    updated_at = str(intro["updated"])
+                if not updated_at:
+                    try:
+                        updated_at = datetime.fromtimestamp(case_md.stat().st_mtime).isoformat()
+                    except OSError:
+                        updated_at = None
 
-            threads.append(
-                {
-                    "key": key,
-                    "persona": persona,
-                    "case_id": case_id,
-                    "topic": info.get("topic") or None,
-                    "updated_at": info.get("updated_at") or info.get("created_at"),
-                    "messageCount": count,
-                    "preview": preview or None,
-                    "case": case,
-                }
-            )
+                threads.append(
+                    {
+                        "key": key,
+                        "persona": persona,
+                        "case_id": case_id,
+                        "topic": topic,
+                        "updated_at": updated_at,
+                        "messageCount": count,
+                        "preview": preview,
+                        "case": case,
+                        "status": (intro or {}).get("status")
+                        or (case or {}).get("status"),
+                        "opened": (intro or {}).get("opened")
+                        or (case or {}).get("opened"),
+                        "jurisdictions": (intro or {}).get("jurisdictions")
+                        or (case or {}).get("jurisdictions"),
+                    }
+                )
 
         threads.sort(key=lambda row: (row.get("updated_at") or "", row["key"]), reverse=True)
         grouped: dict[str, list[dict]] = {}
         for row in threads:
             grouped.setdefault(row["persona"], []).append(row)
-        personas_root = self._consult_personas_root().resolve()
         groups = []
         for persona in sorted(grouped):
             meta = _persona_meta(personas_root, persona)
@@ -3259,6 +3411,24 @@ class DashboardChannel(BaseChannel):
             question = _parse_consult_question(case_path_file)
             if question:
                 case["question"] = question
+
+        intro = _parse_consult_intro(case_dir / "intro.md")
+        # Card fields come from intro.md when present; legacy falls back to
+        # case.md + timeline + jobs.db (spec 200 §F).
+        job_id: int | None = None
+        job_status_hint: str | None = None
+        if intro is not None:
+            if case is None:
+                case = {}
+            for field in ("status", "opened", "jurisdictions", "case_id", "persona"):
+                if field in intro:
+                    case[field] = intro[field]
+            if isinstance(intro.get("job"), int):
+                job_id = intro["job"]
+            job_status_hint = intro.get("job_status")
+        else:
+            job_id = _parse_consult_timeline_job(case_path_file)
+
         advice: list[str] = []
         advice_dir = case_dir / "advice"
         try:
@@ -3284,39 +3454,29 @@ class DashboardChannel(BaseChannel):
         except ValueError:
             case_path = str(case_dir)
 
-        job: dict | None = None
-        job_id = _parse_consult_timeline_job(case_path_file)
-        if job_id is not None:
-            conn = self._open_jobs_db(self._jobs_db_path())
-            if conn is not None:
-                try:
-                    row = conn.execute(
-                        "SELECT id, status, title, created_at, updated_at FROM jobs WHERE id=?",
-                        (job_id,),
-                    ).fetchone()
-                    if row is not None:
-                        job = {
-                            "id": row["id"],
-                            "status": row["status"],
-                            "title": row["title"],
-                            "created_at": row["created_at"],
-                            "updated_at": row["updated_at"],
-                        }
-                except Exception as exc:
-                    logger.warning("Could not read consult job {}: {}", job_id, exc)
-                finally:
-                    conn.close()
-
-        return web.json_response(
-            {
-                "case": case,
-                "advice": advice,
-                "sourcesCount": sources_count,
-                "casePath": case_path,
-                "job": job,
-                "artifacts": _parse_answer_artifacts(case_dir / "answer.md"),
+        job = self._consult_job_row(job_id)
+        if job is None and job_id is not None:
+            job = {
+                "id": job_id,
+                "status": job_status_hint or "unknown",
+                "title": None,
+                "created_at": None,
+                "updated_at": None,
             }
-        )
+        elif job is not None and job_status_hint and not job.get("status"):
+            job["status"] = job_status_hint
+
+        payload = {
+            "case": case,
+            "advice": advice,
+            "sourcesCount": sources_count,
+            "casePath": case_path,
+            "job": job,
+            "artifacts": _parse_answer_artifacts(case_dir / "answer.md"),
+        }
+        if intro is not None:
+            payload["intro"] = intro
+        return web.json_response(payload)
 
     def _consult_workspace(self) -> Path:
         return self._consult_personas_root().resolve().parent
@@ -3361,6 +3521,16 @@ class DashboardChannel(BaseChannel):
         session.add_message("assistant", answer)
         self.session_manager.save(session)
 
+    def _append_consult_message(self, key: str, role: str, content: str) -> None:
+        """Append one message through SessionManager (spec 200 §D)."""
+        if not self.session_manager:
+            return
+        if role not in ("assistant", "user"):
+            raise ValueError("role must be assistant or user")
+        session = self.session_manager.get_or_create(key)
+        session.add_message(role, content)
+        self.session_manager.save(session)
+
     def _append_consult_intro(self, key: str, text: str) -> None:
         """Seed a freshly opened case with its intro message only.
 
@@ -3370,11 +3540,38 @@ class DashboardChannel(BaseChannel):
         writing a synthetic "dispatch" prompt as a user bubble misrepresents the
         transcript as something Viswa typed (Viswa, 2026-11-29).
         """
+        self._append_consult_message(key, "assistant", text)
+
+    async def _api_consult_append(self, request: web.Request) -> web.Response:
+        """POST /api/consult/append — append one transcript message via SessionManager.
+
+        Used by `consult_answer.py` so the turn that writes `answer.md` also
+        appends its text to the case's `session.jsonl` (spec 200 §D).
+        """
         if not self.session_manager:
-            return
-        session = self.session_manager.get_or_create(key)
-        session.add_message("assistant", text)
-        self.session_manager.save(session)
+            return web.json_response({"error": "sessions unavailable"}, status=503)
+        try:
+            body = await request.json()
+        except (ValueError, TypeError):
+            return web.json_response({"error": "invalid JSON body"}, status=400)
+        key = str(body.get("key") or "").strip()
+        role = str(body.get("role") or "").strip()
+        content = body.get("content")
+        if _consult_key_parts(key) is None:
+            return web.json_response({"error": "invalid consult key"}, status=400)
+        if role not in ("assistant", "user"):
+            return web.json_response({"error": "role must be assistant or user"}, status=400)
+        if not isinstance(content, str) or not content.strip():
+            return web.json_response({"error": "content is required"}, status=400)
+        try:
+            case_dir, _, _ = self._consult_case_dir(key)
+            if not case_dir.is_dir():
+                return web.json_response({"error": "case directory not found"}, status=404)
+            self._append_consult_message(key, role, content)
+        except Exception as exc:
+            logger.warning("Could not append consult message to {}: {}", key, exc)
+            return web.json_response({"error": str(exc)}, status=500)
+        return web.json_response({"ok": True, "key": key, "role": role})
 
     async def _api_consult_create(self, request: web.Request) -> web.Response:
         """POST /api/consult/create — open a case and hand authoring to Sarathy.

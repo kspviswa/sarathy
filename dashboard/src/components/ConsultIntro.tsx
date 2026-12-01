@@ -1,5 +1,6 @@
 import { Clock3, Loader2 } from "lucide-react";
 
+import { ConsultArtifacts } from "@/components/ConsultArtifacts";
 import { PersonaBadge } from "@/components/PersonaBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -8,6 +9,7 @@ import {
 } from "@/lib/consult";
 import type {
   ConsultCaseDetail,
+  ConsultIntroFields,
   ConsultJobRow,
   ConsultThread,
 } from "@/lib/types";
@@ -31,7 +33,37 @@ export function formatConsultOpened(raw: string | null | undefined): string {
   return raw;
 }
 
-function statusLabel(job: ConsultJobRow | null, detail: ConsultCaseDetail | null): string {
+/** Status footer driven by intro.md (spec 200 §G). */
+export function consultIntroNote(
+  intro: ConsultIntroFields | null | undefined,
+  job: ConsultJobRow | null,
+  caseStatus?: string | null,
+): string | null {
+  const status = (intro?.status || caseStatus || "").toLowerCase();
+  const jobStatus = (
+    intro?.job_status ||
+    job?.status ||
+    ""
+  ).toLowerCase();
+  const hasJob = Boolean(intro?.job ?? job?.id);
+
+  if (status === "answered") return null;
+  if (status === "open" && !hasJob) return "Not dispatched yet.";
+  if (status === "dispatched" || jobStatus === "running") {
+    return "The research agent is running.";
+  }
+  if (jobStatus === "completed" || status === "completed") return null;
+  if (hasJob && !jobStatus) return "The research agent is running.";
+  return null;
+}
+
+function statusLabel(
+  intro: ConsultIntroFields | null | undefined,
+  job: ConsultJobRow | null,
+  detail: ConsultCaseDetail | null,
+): string {
+  if (intro?.job_status) return intro.job_status.replace(/_/g, " ");
+  if (intro?.status) return intro.status.replace(/_/g, " ");
   if (job?.status) return job.status.replace(/_/g, " ");
   return detail?.case?.status || "open";
 }
@@ -43,7 +75,7 @@ function PersonaCell({
   thread: ConsultThread | null;
   detail: ConsultCaseDetail | null;
 }) {
-  const slug = thread?.persona || detail?.case?.persona || "";
+  const slug = thread?.persona || detail?.case?.persona || detail?.intro?.persona || "";
   const identity = fallbackPersonaIdentity(slug);
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
@@ -54,33 +86,49 @@ function PersonaCell({
 }
 
 /**
- * Turn zero of a consult thread (spec 193 §D). Shared by both SPAs: the desktop
- * and mobile ConsultSurface pass it as `leading` to their own ChatView, so the
- * card lives in the ONE transcript scroll pane rather than a header pane.
+ * Status card for a consult thread (spec 200 §G). Shared by both SPAs: the
+ * desktop and mobile ConsultSurface pass it as `leading` to their own ChatView.
+ * Fields come from `intro.md` via the case API; the card body is rendered
+ * verbatim from the `## Card` section.
  */
 export function ConsultIntro({
   thread,
   detail,
-  hasAnswer = false,
 }: {
   thread: ConsultThread | null;
   detail: ConsultCaseDetail | null;
-  hasAnswer?: boolean;
 }) {
   const meta = detail?.case;
+  const intro = detail?.intro ?? null;
   const job = detail?.job ?? null;
   const title = thread ? consultThreadTitle(thread) : meta?.title || meta?.case_id || "Consult";
-  const identity = fallbackPersonaIdentity(thread?.persona || meta?.persona || "");
-  const status = statusLabel(job, detail);
-  const completed = job?.status === "completed" || status === "completed" || status === "answered";
+  const identity = fallbackPersonaIdentity(
+    thread?.persona || meta?.persona || intro?.persona || "",
+  );
+  const status = statusLabel(intro, job, detail);
+  const note = consultIntroNote(intro, job, meta?.status);
+  const opened = intro?.opened || job?.created_at || meta?.opened;
+  const jobId = typeof intro?.job === "number" ? intro.job : job?.id;
+  const jurisdictions = intro?.jurisdictions?.length
+    ? intro.jurisdictions
+    : meta?.jurisdictions;
+  const cardBody = intro?.body?.trim() || "";
 
   return (
     <Card data-testid="consult-intro" className="w-full overflow-hidden">
       <CardHeader className="border-b bg-muted/30 px-4 py-3">
-        <CardTitle className="flex items-center gap-2 text-sm">
-          <span className="truncate">{identity.name}</span>
-          <span aria-hidden="true">·</span>
-          <span className="truncate text-muted-foreground">{title}</span>
+        <CardTitle className="flex items-center justify-between gap-2 text-sm">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate">{identity.name}</span>
+            <span aria-hidden="true">·</span>
+            <span className="truncate text-muted-foreground">{title}</span>
+          </span>
+          {detail?.artifacts && detail.artifacts.length > 0 ? (
+            <ConsultArtifacts
+              artifacts={detail.artifacts}
+              casePath={detail.casePath ?? ""}
+            />
+          ) : null}
         </CardTitle>
       </CardHeader>
       <CardContent className="px-4 py-3">
@@ -91,7 +139,7 @@ export function ConsultIntro({
                 Opened
               </th>
               <td data-testid="consult-intro-opened" className="break-words py-2">
-                {formatConsultOpened(job?.created_at || meta?.opened)}
+                {formatConsultOpened(opened)}
               </td>
             </tr>
             <tr className="border-b last:border-0">
@@ -110,17 +158,30 @@ export function ConsultIntro({
                 {meta?.question || thread?.topic || "—"}
               </td>
             </tr>
+            {jurisdictions?.length ? (
+              <tr className="border-b last:border-0">
+                <th
+                  scope="row"
+                  className="w-28 py-2 pr-3 align-top font-medium text-muted-foreground"
+                >
+                  Jurisdictions
+                </th>
+                <td data-testid="consult-intro-jurisdictions" className="break-words py-2">
+                  {jurisdictions.join(", ")}
+                </td>
+              </tr>
+            ) : null}
             <tr className="border-b last:border-0">
               <th scope="row" className="w-28 py-2 pr-3 align-top font-medium text-muted-foreground">
                 Job
               </th>
               <td data-testid="consult-intro-job" className="break-words py-2">
-                {job ? (
+                {jobId ? (
                   <a
-                    href={`#/jobs/${job.id}`}
+                    href={`#/jobs/${jobId}`}
                     className="text-primary underline decoration-dotted underline-offset-2"
                   >
-                    #{job.id}
+                    #{jobId}
                   </a>
                 ) : (
                   "—"
@@ -143,15 +204,23 @@ export function ConsultIntro({
             </tr>
           </tbody>
         </table>
-        <p
-          data-testid="consult-intro-note"
-          className="mt-3 flex items-center gap-1.5 border-t pt-3 text-xs text-muted-foreground"
-        >
-          <Clock3 className="size-3.5 shrink-0" />
-          {completed && hasAnswer
-            ? "Answer ready."
-            : "The research agent is running. Come back soon for updates."}
-        </p>
+        {cardBody ? (
+          <div
+            data-testid="consult-intro-body"
+            className="mt-3 whitespace-pre-wrap break-words border-t pt-3 text-sm"
+          >
+            {cardBody}
+          </div>
+        ) : null}
+        {note ? (
+          <p
+            data-testid="consult-intro-note"
+            className="mt-3 flex items-center gap-1.5 border-t pt-3 text-xs text-muted-foreground"
+          >
+            <Clock3 className="size-3.5 shrink-0" />
+            {note}
+          </p>
+        ) : null}
       </CardContent>
     </Card>
   );

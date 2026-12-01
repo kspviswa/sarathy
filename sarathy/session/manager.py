@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import shutil
 import sqlite3
 import uuid
@@ -228,8 +229,35 @@ class SessionManager:
         except Exception as e:
             logger.debug("Sessions index init skipped: {}", e)
 
+    _CONSULT_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+    @staticmethod
+    def _consult_key_parts(key: str) -> tuple[str, str] | None:
+        """Parse `consult:<persona>/<case-id>` the same way the dashboard does."""
+        prefix, sep, rest = key.partition(":")
+        if prefix != "consult" or not sep or "/" not in rest:
+            return None
+        persona, _, case_id = rest.partition("/")
+        segment = SessionManager._CONSULT_SEGMENT_RE
+        if not segment.match(persona) or not segment.match(case_id):
+            return None
+        return persona, case_id
+
     def _get_active_session_path(self, key: str) -> Path:
-        """Get the file path for an active session."""
+        """Get the file path for an active session.
+
+        Consult sessions live next to the case on disk
+        (`personas/<persona>/cases/<case-id>/session.jsonl`) so a second research
+        job can never erase a first answer's transcript. If the case directory
+        is missing, fall back to the legacy `sessions/` path rather than creating
+        a stray directory (spec 200 §B).
+        """
+        parts = self._consult_key_parts(key) if self._is_consult_session(key) else None
+        if parts is not None:
+            persona, case_id = parts
+            case_dir = self.workspace / "personas" / persona / "cases" / case_id
+            if case_dir.is_dir():
+                return case_dir / "session.jsonl"
         safe_key = safe_filename(key.replace(":", "_"))
         return self.active_sessions_dir / f"{safe_key}.jsonl"
 

@@ -45,7 +45,7 @@ vi.mock("@/views/ChatView", () => ({
     return (
       <div data-testid="desktop-chat">
         <div className="overflow-y-auto" data-testid="desktop-transcript">
-          {leadingIndex === 0 ? leading : null}
+          {leadingIndex === 0 && messages.length === 0 ? leading : null}
           {messages.map((message, index) => (
             <div key={index} data-testid="transcript-row">
               {leadingIndex === index ? leading : null}
@@ -78,7 +78,7 @@ vi.mock("@/mobile/ChatView", () => ({
     return (
       <div data-testid="mobile-chat">
         <div className="overflow-y-auto" data-testid="mobile-transcript">
-          {leadingIndex === 0 ? leading : null}
+          {leadingIndex === 0 && messages.length === 0 ? leading : null}
           {messages.map((message, index) => (
             <div key={index} data-testid="transcript-row">
               {leadingIndex === index ? leading : null}
@@ -206,6 +206,16 @@ const detail = {
     created_at: "2026-11-29T10:01:00Z",
     updated_at: "2026-11-29T10:02:00Z",
   },
+  intro: {
+    case_id: "2027-departure",
+    persona: "cross-border-tax",
+    status: "dispatched",
+    opened: "2026-11-29",
+    job: 4142,
+    job_status: "running",
+    jurisdictions: ["CA", "IN"],
+    body: QUESTION,
+  },
   artifacts: [
     {
       kind: "agent",
@@ -295,16 +305,15 @@ beforeEach(() => {
 });
 
 describe("Consult tab — both shells", () => {
-  it("renders one scroll pane with the intro and answer as turn zero", async () => {
+  it("renders one scroll pane with the intro card then ordered transcript messages", async () => {
     await openDesktopCase();
 
     expect(screen.queryByTestId("consult-answer-pane")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("consult-answer")).not.toBeInTheDocument();
     const main = screen.getByTestId("consult-main");
     expect(main.querySelectorAll(".overflow-y-auto")).toHaveLength(1);
     const transcript = screen.getByTestId("desktop-transcript");
     expect(within(transcript).getByTestId("consult-intro")).toBeInTheDocument();
-    expect(within(transcript).getByTestId("consult-answer")).toBeInTheDocument();
-    expect(within(transcript).queryByTestId("consult-answer-pane")).toBeNull();
     expect(screen.queryByTestId("greeting-state")).not.toBeInTheDocument();
 
     const rows = within(transcript).getAllByRole("row");
@@ -317,14 +326,13 @@ describe("Consult tab — both shells", () => {
         expect.stringContaining("running"),
       ]),
     );
-    expect(screen.getByTestId("consult-case-summary")).toHaveTextContent("Canada departure");
     expect(
       screen.getByText("File the departure return and confirm residency dates."),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("consult-answer-toggle")).not.toBeInTheDocument();
   });
 
-  it("opens with the intro sentence, then the case card, and hides the dispatch turn", async () => {
+  it("opens with the intro card first, then ordered messages, and hides the dispatch turn", async () => {
     await openDesktopCase();
     const transcript = screen.getByTestId("desktop-transcript");
 
@@ -333,17 +341,20 @@ describe("Consult tab — both shells", () => {
     expect(transcript.textContent).not.toContain("[case opened]");
     expect(transcript.textContent).not.toContain("Consult dispatched");
 
+    // Intro card is leading (before message rows); answers live in the transcript.
+    expect(within(transcript).getByTestId("consult-intro")).toBeInTheDocument();
+    expect(within(transcript).queryByTestId("consult-answer")).toBeNull();
+
     const rows = within(transcript).getAllByTestId("transcript-row");
-    // Row 0 is the intro sentence; the card follows it, not the other way round.
     expect(rows[0].textContent).toContain("Case 2027-departure is open, sir.");
-    expect(within(rows[0]).queryByTestId("consult-intro")).toBeNull();
-    expect(within(rows[1]).getByTestId("consult-intro")).toBeInTheDocument();
-    expect(within(rows[1]).getByTestId("consult-answer")).toBeInTheDocument();
-    // The follow-up Q&A stays below the card.
-    expect(rows[1].textContent).toContain("What should we do before leaving Canada?");
-    expect(rows[2].textContent).toContain(
-      "File the departure return and confirm residency dates.",
+    expect(rows.some((row) => row.textContent?.includes("What should we do before leaving Canada?"))).toBe(
+      true,
     );
+    expect(
+      rows.some((row) =>
+        row.textContent?.includes("File the departure return and confirm residency dates."),
+      ),
+    ).toBe(true);
   });
 
   it("restores a deep-linked thread without a manual click", async () => {
@@ -351,21 +362,16 @@ describe("Consult tab — both shells", () => {
     expect(await screen.findByTestId("desktop-chat")).toBeInTheDocument();
     expect(api.consultThreads).toHaveBeenCalled();
     expect(api.session).toHaveBeenCalledWith(KEY);
-    expect(screen.getByTestId("consult-case-summary")).toHaveTextContent("Canada departure");
+    expect(screen.getByTestId("consult-intro")).toBeInTheDocument();
   });
 
-  it("renders markdown, citations and sources in the in-thread answer", async () => {
+  it("still loads answer.md for the artifacts/sources panel without pinning it", async () => {
     await openDesktopCase();
     await waitFor(() =>
       expect(api.readFile).toHaveBeenCalledWith(`${detail.casePath}/answer.md`),
     );
-    const answer = await screen.findByTestId("consult-answer-markdown");
-    expect(within(answer).getByText("departure return").tagName).toBe("STRONG");
-    expect(within(answer).getByTestId("consult-citation-1")).toHaveAttribute(
-      "href",
-      "https://canada.ca/departure",
-    );
-    expect(screen.getByTestId("consult-sources")).toHaveTextContent("Sources (1)");
+    expect(screen.queryByTestId("consult-answer")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("consult-answer-markdown")).not.toBeInTheDocument();
   });
 
   it("opens artifacts inline in a modal with the right tabs", async () => {
@@ -387,7 +393,7 @@ describe("Consult tab — both shells", () => {
   it("hides the Artifacts button when the manifest is empty", async () => {
     vi.mocked(api.consultCase).mockResolvedValue({ ...detail, artifacts: [] } as never);
     await openDesktopCase();
-    await screen.findByTestId("consult-answer");
+    await screen.findByTestId("consult-intro");
     expect(screen.queryByTestId("consult-artifacts-button")).not.toBeInTheDocument();
   });
 

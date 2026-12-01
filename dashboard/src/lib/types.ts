@@ -98,6 +98,20 @@ export interface ConsultThreadGroup {
   personaMeta?: PersonaIdentity;
 }
 
+/** Fields from `intro.md` — the only source of the status card (spec 200 §A/F). */
+export interface ConsultIntroFields {
+  case_id?: string;
+  persona?: string;
+  status?: string | null;
+  opened?: string | null;
+  updated?: string | null;
+  job?: number | null;
+  job_status?: string | null;
+  jurisdictions?: string[] | null;
+  /** Verbatim body of the `## Card` section. */
+  body?: string | null;
+}
+
 export interface ConsultCaseDetail {
   case: ConsultCaseMeta | null;
   advice: string[];
@@ -107,6 +121,8 @@ export interface ConsultCaseDetail {
   job?: ConsultJobRow | null;
   /** Artifact manifest from `answer.md` front-matter; empty when absent/malformed. */
   artifacts?: ConsultArtifact[];
+  /** Parsed `intro.md` when present; absent on legacy cases. */
+  intro?: ConsultIntroFields | null;
 }
 
 /** One advice file, fetched for inline rendering in the case brief. */

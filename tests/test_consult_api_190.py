@@ -87,22 +87,36 @@ def _seed_thread(manager: SessionManager, key: str, topic: str, updated: datetim
     manager.save(session)
 
 
+def _seed_persona(workspace: Path, slug: str) -> None:
+    persona = workspace / "personas" / slug
+    persona.mkdir(parents=True, exist_ok=True)
+    (persona / "PERSONA.md").write_text(
+        f"---\nname: {slug}\nclass: advisor\nicon: receipt\n---\n",
+        encoding="utf-8",
+    )
+
+
 @pytest.mark.asyncio
 async def test_consult_threads_group_by_persona_and_degrade_missing_case(consult_client) -> None:
+    """Threads are enumerated from disk case folders (spec 200 §E)."""
     client, channel, headers = consult_client
     workspace = channel.session_manager.workspace
+    _seed_persona(workspace, "cross-border-tax")
+    _seed_persona(workspace, "wealth-manager")
     _seed_case(workspace)
+    # A second on-disk case with no session still appears.
+    housing = workspace / "personas" / "wealth-manager" / "cases" / "housing"
+    housing.mkdir(parents=True, exist_ok=True)
+    (housing / "case.md").write_text(
+        "# Case — housing\n\n```yaml\ncase_id: housing\npersona: wealth-manager\n"
+        "title: Housing decision\njurisdictions: [CA]\nopened: 2026-11-28\nstatus: open\n```\n",
+        encoding="utf-8",
+    )
     _seed_thread(
         channel.session_manager,
         "consult:cross-border-tax/2027-departure",
         "Departure timing",
         datetime(2026, 11, 29, 12, 0, 0),
-    )
-    _seed_thread(
-        channel.session_manager,
-        "consult:wealth-manager/housing",
-        "Housing decision",
-        datetime(2026, 11, 28, 12, 0, 0),
     )
 
     resp = await client.get("/api/consult/threads", headers=headers)
@@ -121,7 +135,10 @@ async def test_consult_threads_group_by_persona_and_degrade_missing_case(consult
     assert tax["case"]["status"] == "open"
     assert tax["case"]["jurisdictions"] == ["CA", "IN"]
     assert tax["case"]["title"] == "2027 departure"
-    assert body["groups"][1]["threads"][0]["case"] is None
+    housing_row = body["groups"][1]["threads"][0]
+    assert housing_row["key"] == "consult:wealth-manager/housing"
+    assert housing_row["messageCount"] == 0
+    assert housing_row["case"]["title"] == "Housing decision"
 
 
 @pytest.mark.asyncio

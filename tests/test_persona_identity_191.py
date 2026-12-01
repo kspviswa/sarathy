@@ -161,6 +161,16 @@ async def test_personas_reject_traversal_slug(persona_client) -> None:
         assert resp.status == 400, slug
 
 
+def _seed_case(root: Path, persona: str, case_id: str) -> None:
+    case_dir = root / persona / "cases" / case_id
+    case_dir.mkdir(parents=True, exist_ok=True)
+    (case_dir / "case.md").write_text(
+        f"# Case — {case_id}\n\n```yaml\ncase_id: {case_id}\npersona: {persona}\n"
+        f"title: {case_id}\njurisdictions: [CA]\nopened: 2026-11-29\nstatus: open\n```\n",
+        encoding="utf-8",
+    )
+
+
 @pytest.mark.asyncio
 async def test_consult_threads_groups_carry_persona_meta(persona_client) -> None:
     client, channel, headers = persona_client
@@ -170,7 +180,13 @@ async def test_consult_threads_groups_carry_persona_meta(persona_client) -> None
         "cross-border-tax",
         "---\nname: Cross-Border Tax\nclass: advisor\nicon: receipt\n---\n",
     )
-    (root / "wealth-manager").mkdir(parents=True, exist_ok=True)
+    _write_persona(
+        root,
+        "wealth-manager",
+        "---\nname: Wealth Manager\nclass: advisor\nicon: user-round\n---\n",
+    )
+    _seed_case(root, "cross-border-tax", "one")
+    _seed_case(root, "wealth-manager", "two")
     _seed_thread(channel.session_manager, "consult:cross-border-tax/one")
     _seed_thread(channel.session_manager, "consult:wealth-manager/two")
 

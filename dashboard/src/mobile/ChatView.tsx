@@ -491,7 +491,10 @@ export function ChatView({
             className="flex w-full flex-col gap-3"
             data-testid="mobile-message-list"
           >
-            {leadingIndex === 0 ? leading : null}
+            {/* When leadingIndex is 0 and there are messages, the map below
+                inserts leading before message 0 — do not also render it here
+                or the card doubles (spec 200 §G, leadingAfterFirst=false). */}
+            {leadingIndex === 0 && messages.length === 0 ? leading : null}
             {messages.length === 0 && !leading ? (
               loading ? (
                 <div className="flex items-center justify-center gap-2 py-20 text-sm text-muted-foreground">

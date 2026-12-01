@@ -1,18 +1,19 @@
+import { useMemo } from "react";
+
 import { CodeBlock } from "@/components/CodeBlock";
 import { MarkdownBubble } from "@/components/MarkdownBubble";
+import { MermaidDiagram } from "@/lib/diagram";
+import { splitFencedBlocks } from "@/lib/fencedBlocks";
 import { filePreviewKind, previewMarkdown } from "@/lib/filePreview";
+import { hasOpenUIBlock, UIBlock } from "@/lib/uiBlocks";
 import { cn } from "@/lib/utils";
 
 /**
  * Read-only preview of a workspace file (shared by both SPAs).
  *
- * The dashboard's reading surfaces must never print raw markdown — a `.md` file
- * renders through the same pipeline as a chat bubble, and a `.json`/`.yaml`
- * file renders as a fenced code block through that same pipeline. See
- * `lib/filePreview.ts` for the rules.
- *
- * Editing stays a separate concern: the Files tab keeps a source textarea and
- * offers this as the default view for markdown/data files.
+ * Markdown files use the same fence splitter as consult answers (spec 200 §H):
+ * `openui-lang` → lazy `UIBlock`, `mermaid` → `MermaidDiagram`, prose →
+ * `MarkdownBubble`. Non-markdown kinds keep their prior rendering.
  */
 export function FilePreview({
   path,
@@ -27,6 +28,14 @@ export function FilePreview({
 }) {
   const kind = filePreviewKind(path);
   const markdown = previewMarkdown(path, content);
+  const blocks = useMemo(
+    () => (kind === "markdown" && markdown !== null ? splitFencedBlocks(markdown) : []),
+    [kind, markdown],
+  );
+  const hasUI = useMemo(
+    () => (kind === "markdown" && markdown !== null ? hasOpenUIBlock(markdown) : false),
+    [kind, markdown],
+  );
 
   if (markdown === null) {
     return (
@@ -43,22 +52,37 @@ export function FilePreview({
     );
   }
 
+  if (kind === "data") {
+    return (
+      <div data-testid="file-preview" data-kind={kind} className={cn("min-w-0", className)}>
+        <MarkdownBubble
+          content={markdown}
+          components={{
+            code: ({ children, className: codeClass }) => (
+              <CodeBlock className={codeClass} onOpenFile={onOpenFile}>
+                {String(children)}
+              </CodeBlock>
+            ),
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div data-testid="file-preview" data-kind={kind} className={cn("min-w-0", className)}>
-      <MarkdownBubble
-        content={markdown}
-        components={
-          kind === "data"
-            ? {
-                code: ({ children, className: codeClass }) => (
-                  <CodeBlock className={codeClass} onOpenFile={onOpenFile}>
-                    {String(children)}
-                  </CodeBlock>
-                ),
-              }
-            : undefined
-        }
-      />
+      {blocks.map((block, i) =>
+        block.kind === "prose" ? (
+          <MarkdownBubble key={i} content={block.text} />
+        ) : block.kind === "mermaid" ? (
+          <MermaidDiagram key={i} source={block.text} />
+        ) : null,
+      )}
+      {hasUI && markdown ? (
+        <div data-testid="file-preview-openui">
+          <UIBlock source={markdown} isStreaming={false} />
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -204,19 +204,24 @@ export function useConsult(
     };
   }, [selectedKey, loadBrief]);
 
-  /** Re-read the case while its job runs; the answer appears in place when the
-   *  delegated agent files `answer.md` — no reload, no navigation. */
+  /** Re-read the case + transcript while its job runs. The answer lands as an
+   *  assistant message in `session.jsonl` (and as `answer.md` for the
+   *  artifacts panel) — never as a pinned turn-zero (spec 200 §G). */
   useEffect(() => {
     const job = detail?.job;
-    if (!selectedKey || !job || job.status !== "running" || brief?.answer?.trim()) return;
+    if (!selectedKey || !job || job.status !== "running") return;
     let cancelled = false;
     const key = selectedKey;
     const poll = async () => {
       if (document.visibilityState !== "visible") return;
       try {
-        const fresh = await api.consultCase(key);
+        const [fresh, session] = await Promise.all([
+          api.consultCase(key),
+          api.session(key).catch(() => null),
+        ]);
         if (cancelled || !mounted.current) return;
         setDetail(fresh);
+        if (session) setMessages(toChatMessages(session.messages ?? []));
         await loadBrief(fresh, true);
       } catch {
         /* a transient read failure must not stop the poller */
@@ -232,7 +237,7 @@ export function useConsult(
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [selectedKey, detail?.job?.id, detail?.job?.status, brief?.answer, loadBrief]);
+  }, [selectedKey, detail?.job?.id, detail?.job?.status, loadBrief]);
 
   const selectThread = useCallback((key: string | null) => {
     setSelectedKey(key);

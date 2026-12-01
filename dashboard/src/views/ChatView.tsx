@@ -1033,7 +1033,10 @@ export function ChatView({
             className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4"
             data-testid="message-list"
           >
-            {leadingIndex === 0 ? leading : null}
+            {/* When leadingIndex is 0 and there are messages, the map below
+                inserts leading before message 0 — do not also render it here
+                or the card doubles (spec 200 §G, leadingAfterFirst=false). */}
+            {leadingIndex === 0 && messages.length === 0 ? leading : null}
             {messages.length === 0 && !leading ? (
               loading ? (
                 <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">

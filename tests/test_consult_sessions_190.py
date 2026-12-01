@@ -20,6 +20,9 @@ def _manager(tmp_path: Path) -> SessionManager:
 def test_consult_session_is_never_rotated_archived_or_pruned(tmp_path: Path) -> None:
     mgr = _manager(tmp_path)
     key = "consult:cross-border-tax/2027-departure"
+    # Case dir present so the consult transcript lands next to the case (spec 200 §B).
+    case_dir = tmp_path / "personas" / "cross-border-tax" / "cases" / "2027-departure"
+    case_dir.mkdir(parents=True)
 
     session = mgr.get_or_create(key)
     assert session.max_size is None
@@ -64,9 +67,12 @@ def test_consult_session_is_never_rotated_archived_or_pruned(tmp_path: Path) -> 
 def test_consult_key_is_a_consult_channel(tmp_path: Path) -> None:
     mgr = _manager(tmp_path)
     key = "consult:cross-border-tax/2027-departure"
+    case_dir = tmp_path / "personas" / "cross-border-tax" / "cases" / "2027-departure"
+    case_dir.mkdir(parents=True)
     assert mgr._is_consult_session(key) is True
     assert mgr._is_cron_session(key) is False
     assert mgr.get_or_create(key) is mgr.get_or_create("consult:cross-border-tax/2027-departure")
+    assert mgr._get_active_session_path(key) == case_dir / "session.jsonl"
 
 
 def test_delete_session_never_touches_the_dashboard_transcript(tmp_path: Path) -> None:
@@ -78,6 +84,8 @@ def test_delete_session_never_touches_the_dashboard_transcript(tmp_path: Path) -
     dashboard conversation.
     """
     mgr = _manager(tmp_path)
+    case_dir = tmp_path / "personas" / "cross-border-tax" / "cases" / "2027-departure"
+    case_dir.mkdir(parents=True)
 
     dash = mgr.get_or_create("dashboard:console")
     dash.add_message("user", "the live conversation")
@@ -90,6 +98,7 @@ def test_delete_session_never_touches_the_dashboard_transcript(tmp_path: Path) -
     dash_path = mgr._get_active_session_path("dashboard:console")
     consult_path = mgr._get_active_session_path("consult:cross-border-tax/2027-departure")
     assert dash_path.exists()
+    assert consult_path == case_dir / "session.jsonl"
     assert consult_path.exists()
 
     mgr.delete_session("consult:cross-border-tax/2027-departure")

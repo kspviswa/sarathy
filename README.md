@@ -1,6 +1,7 @@
 <div align="center">
   <img src="https://raw.githubusercontent.com/kspviswa/sarathy/refs/heads/main/sarathy_logo.png" alt="sarathy" width="500">
-  <h1>Sarathy : My Personal Assistant</h1>
+  <h1>Sarathy</h1>
+  <p><strong>A local-first personal AI assistant you can read end to end.</strong></p>
   <p>
     <a href="https://pypi.org/project/sarathy/"><img src="https://img.shields.io/pypi/v/sarathy" alt="PyPI"></a>
     <img src="https://img.shields.io/badge/python-≥3.11-blue" alt="Python">
@@ -8,86 +9,57 @@
   </p>
 </div>
 
-## Who is Sarathy and Why ?
+## What is Sarathy?
 
-Sarathy is my own AI assistant implementation focused on **local models**. While [Openclaw](https://github.com/openclaw/openclaw) was a revolutionary idea, it’s heavily bloated and impossible for me to understand the data flow. It caters to all needs. Other similar OC variants also quickly becoming bloated even though they start small. 
+Sarathy is a personal AI assistant with a gateway, chat channels, tools, skills, memory, tracked jobs, and a web dashboard. It is built to run against local models and keep the whole data flow understandable. The dashboard is a first-class surface: two React apps, one for desktop and one for mobile, served by the gateway.
 
-Inspired by [nanoclaw](https://github.com/qwibitai/nanoclaw) and [karpathy tweet](https://x.com/karpathy/status/2024987174077432126?s=20) on personalizing agents, I decided to fork an implementation in the language I’m comfortable with. I forked off [nanobot](https://github.com/HKUDS/nanobot) and I made _Sarathy_. 
+## Why Sarathy exists
 
-I built this to run 100% local with only the features I need.
+[OpenClaw](https://github.com/openclaw/openclaw) was a revolutionary idea, but it was heavily bloated and impossible for me to understand the data flow. Inspired by [nanoclaw](https://github.com/qwibitai/nanoclaw) and [Karpathy's tweet on personalizing agents](https://x.com/karpathy/status/2024987174077432126?s=20), I forked [nanobot](https://github.com/HKUDS/nanobot) and rewrote it in Python, the language I am comfortable with.
 
-> _Sarathy_ means helper, guide, driver, mentor in both Sanskrit & Tamil.
+The goal is simple: run 100% local with only the features I actually use. Sarathy means helper, guide, driver, mentor in both Sanskrit and Tamil.
 
+## At a glance
 
-## What's Different in Sarathy?
+- **Multi-channel gateway** — Telegram, Discord, Email, and Dashboard share one agent loop.
+- **Two-SPA dashboard** — desktop and mobile shells with shared behavior and a parity check.
+- **Skills** — built-in and workspace skills, discovered at runtime and hot-reloaded.
+- **Jobs** — tracked work with a live timeline backed by SQLite.
+- **Memory** — `MEMORY.md` and `USER.md` plus a SQLite FTS5 knowledge base.
+- **Cron** — scheduled agent tasks, stored in the DB and managed from the CLI.
+- **Voice and TTS** — dashboard voice, voice notes, and configurable TTS engines.
+- **Persona consults** — case threads with per-case `session.jsonl`.
+- **Ask and research** — a research view proxied to the `uttaram-backend` service.
+- **Satellite playback** — music, voice, and live internet radio through playback markers.
 
-While nanobot served as the initial inspiration, Sarathy has evolved significantly with many architectural changes and new features focused on local-first AI assistance.
+## Screenshots
 
-### Textual-based Interactive Onboarding
-- `sarathy onboard` launches a TUI wizard for first-time setup
-- Guided provider selection and configuration
-- Automatic workspace and skill template creation
+| Desktop | Mobile |
+| --- | --- |
+| <img src="docs/screenshots/readme/readme-desktop-chat.png" alt="Desktop dashboard Chat view" width="720"> | <img src="docs/screenshots/readme/readme-mobile-chat.png" alt="Mobile dashboard Chat view" width="300"> |
+| *Chat: left rail, transcript, and composer.* | *Chat: tab bar, transcript, and composer.* |
+| <img src="docs/screenshots/readme/readme-desktop-jobs.png" alt="Desktop dashboard Jobs view" width="720"> | <img src="docs/screenshots/readme/readme-mobile-jobs.png" alt="Mobile dashboard Jobs view" width="300"> |
+| *Jobs: live status and the last event.* | *Jobs: the same timeline in thumb-friendly cards.* |
 
-### Dynamic Skills System with Hot-Reload
-- Skills auto-discovered at runtime from `~/.sarathy/skills/` and workspace
-- File watcher monitors for changes (using **watchdog** instead of watchfiles)
-- No restart needed when adding/modifying skills
-- YAML-based skill definitions with multi-line help text support
+Screenshots use synthetic data.
 
-### Gateway Management
-- Full lifecycle management: `start`, `stop`, `restart`, `status`, `logs`
-- Background daemon with log rotation
-- `tail -f` style log streaming with `--follow` flag
+## Quick start
 
-### Agent Enhancements
-- **Token usage tracking**: Real-time display of token count and generation speed
-- **Context length configuration**: Adjustable context window per session
-- **Reasoning effort**: Control model reasoning depth (low/medium/high)
-- **Session caching**: Configurable history and message limits
+You need a local model server (Ollama, LM Studio, or vLLM) or an OpenAI-compatible endpoint.
 
-### Channel Features
-- **Typing indicators**: Real-time typing status for Telegram and Discord
-- **Progress updates**: Tool execution progress shown in channels
-- **Verbose mode**: Detailed stats (token count, speed) in responses
-- **Streaming mode**: Real-time response streaming in Telegram (uses sendMessageDraft API)
-- **Message reactions**: Emoji reaction on user's message while processing (configurable)
-- **Media progress**: Download and processing progress shown for images/attachments
+### Install
 
-### Built-in Commands
-- `/think` - Enable reasoning mode
-- `/streaming` - Toggle real-time response streaming
-- `/clear` - Clear conversation context
-- `/context` - Show conversation context
-- `/remember` - Persist information to memory
-- `/verbose` - Toggle detailed stats display
-- `/steer` - Inject a mid-turn instruction into the current response
-- `/btw` - Ask a side question that runs concurrently (delivered as soon as ready)
-- Unified handling across Telegram and Discord
+```bash
+pip install sarathy
+```
 
----
+Or with [uv](https://github.com/astral-sh/uv):
 
-## Supported Models
+```bash
+uv tool install sarathy
+```
 
-Sarathy focuses on local models. The following providers are supported:
-
-| Provider | Endpoint | Description |
-|----------|----------|-------------|
-| **Ollama** | `http://localhost:11434` | Local models via Ollama API |
-| **LMStudio** | `http://localhost:1234/v1` | Local models with OpenAI-compatible API |
-| **vLLM** | `http://localhost:8000/v1` | Local models with OpenAI-compatible API |
-| **Custom** | configurable | Any OpenAI-compatible endpoint |
-
-## Supported Channels
-
-| Channel | Description |
-|---------|-------------|
-| **Telegram** | Bot via @BotFather |
-| **Discord** | Bot via Discord Developer Portal |
-| **Email** | IMAP/SMTP |
-
-## Installation
-
-### Install from source (latest features, recommended for development)
+Or from source:
 
 ```bash
 git clone https://github.com/kspviswa/sarathy.git
@@ -95,346 +67,289 @@ cd sarathy
 pip install -e .
 ```
 
-### Install with [uv](https://github.com/astral-sh/uv) (stable, fast)
-
-```bash
-uv tool install sarathy
-```
-
-### Install from PyPI (stable)
-
-```bash
-pip install sarathy
-```
-
-## Quick Start
-
-> [!TIP]
-> Make sure you have Ollama, LMStudio, or vLLM running before starting Sarathy.
-
-**1. Initialize** (Interactive TUI wizard)
+### Configure
 
 ```bash
 sarathy onboard
 ```
 
-**2. Configure** (`~/.sarathy/config.json`)
+The wizard writes `~/.sarathy/config.json` and creates the workspace. A minimal manual config for Ollama looks like this:
 
-Example for **Ollama**:
 ```json
 {
   "agents": {
     "defaults": {
+      "provider": "ollama",
       "model": "llama3"
     }
   },
   "providers": {
-    "ollama": {}
-  }
-}
-```
-
-Example for **LMStudio**:
-```json
-{
-  "agents": {
-    "defaults": {
-      "model": "llama-3-8b"
-    }
-  },
-  "providers": {
-    "lmstudio": {}
-  }
-}
-```
-
-Example for **Custom** (e.g., local vLLM or other OpenAI-compatible):
-```json
-{
-  "agents": {
-    "defaults": {
-      "model": "llama-3-70b-instruct"
-    }
-  },
-  "providers": {
-    "custom": {
-      "apiBase": "http://localhost:8000/v1"
+    "ollama": {
+      "kind": "ollama",
+      "apiBase": "http://localhost:11434"
     }
   }
 }
 ```
 
-**3. Chat**
+### Run
 
 ```bash
 sarathy agent -m "Hello!"
 ```
 
-Or start the **gateway** for multi-channel support:
+Or start the gateway for channels and the dashboard:
 
 ```bash
 sarathy gateway start
 ```
 
----
+The dashboard is served by the gateway when `channels.dashboard.enabled` is true. Enable it and create a pairing key with:
 
-## CLI Reference
+```bash
+sarathy dashboard start
+```
 
-### Main Commands
+Next: [Architecture](#architecture) · [Configuration](#configuration) · [Channels](#channels) · [CLI reference](#cli-reference) · [Dashboard](#dashboard) · [Troubleshooting](#troubleshooting).
 
-| Command | Description |
-|---------|-------------|
-| `sarathy onboard` | Interactive TUI wizard for initial setup |
-| `sarathy agent [OPTIONS]` | Chat with the agent |
-| `sarathy status` | Show sarathy status |
-| `sarathy version` | Show version information |
+## Deep dive
 
-#### Agent Options
+### Architecture
 
-| Option | Description |
-|--------|-------------|
-| `-m, --message TEXT` | Message to send to the agent |
-| `-s, --session TEXT` | Session ID (default: `cli:direct`) |
-| `--markdown / --no-markdown` | Render output as Markdown (default: true) |
-| `--logs / --no-logs` | Show runtime logs during chat |
+```text
+Channels (Telegram / Discord / Email / Dashboard / Satellites)
+        |
+        v
+     MessageBus
+        |
+        v
+     AgentLoop -----> LLM provider
+        |                  |
+        v                  v
+   Tools and skills   SessionManager
+        |
+        v
+  Jobs (SQLite) and Memory (MEMORY.md + kb.db)
+```
 
-#### Interactive Mode
+- **Gateway** — long-running service that owns channels, cron, the dashboard, and the backend event API.
+- **MessageBus** — async queues that route inbound and outbound messages between components.
+- **AgentLoop** — consumes messages, calls the LLM with tools, executes tool calls, and manages memory consolidation.
+- **Sessions** — conversation history keyed by `channel:chat_id`, cached in memory and persisted as JSONL.
+- **Jobs** — long-running work with events, status, and a timeline in the dashboard.
+- **Memory** — a small `MEMORY.md` index, a `USER.md` profile, and a SQLite knowledge base.
+- **Dashboard** — desktop and mobile React shells served as static assets by the gateway.
 
-When running `sarathy agent` without `-m`:
-- Type messages to chat with the agent
-- Exit with: `exit`, `quit`, `/exit`, `/quit`, `:q`, or `Ctrl+D`
+### Configuration
 
----
+Configuration lives in `~/.sarathy/config.json`. Both camelCase and snake_case keys are accepted.
 
-### Gateway Management
+| Section | What it controls |
+| --- | --- |
+| `agents.defaults` | Workspace, provider, model, context length, tool iterations, session limits |
+| `providers` | Named provider endpoints: `ollama`, `lmstudio`, `vllm`, `custom`, or `litellm` |
+| `modalities` | Provider/model pairings for `main`, `local`, and `image` work |
+| `channels` | Telegram, Discord, Email, Dashboard, Satellites, and Backend |
+| `tools` | Web search, shell exec, workspace restriction, and MCP servers |
+| `ask` | Research proxy URL plus profile and timezone used for Ask answers |
+| `voice` | TTS engine, fallback chain, voice, language, and speed |
 
-| Command | Description |
-|---------|-------------|
-| `sarathy gateway start [OPTIONS]` | Start the gateway in background |
-| `sarathy gateway stop` | Stop the running gateway |
-| `sarathy gateway restart [OPTIONS]` | Restart the gateway |
-| `sarathy gateway status` | Show gateway status |
-| `sarathy gateway logs [OPTIONS]` | Show gateway logs |
-
-#### Gateway Options
-
-| Option | Description |
-|--------|-------------|
-| `-p, --port INTEGER` | Gateway port (default: 18790) |
-| `-v, --verbose` | Verbose output |
-| `-n, --lines INTEGER` | Number of log lines (default: 50) |
-| `-f, --follow` | Follow log output (like `tail -f`) |
-
----
-
-### Channel Management
-
-| Command | Description |
-|---------|-------------|
-| `sarathy channels status` | Show channel status (Telegram, Discord, Email) |
-
----
-
-### Scheduled Tasks (Cron)
-
-| Command | Description |
-|---------|-------------|
-| `sarathy cron list [OPTIONS]` | List scheduled jobs |
-| `sarathy cron add [OPTIONS]` | Add a new scheduled job |
-| `sarathy cron remove JOB_ID` | Remove a scheduled job |
-| `sarathy cron enable JOB_ID` | Enable a job |
-| `sarathy cron disable JOB_ID` | Disable a job |
-| `sarathy cron run JOB_ID` | Manually run a job |
-
-#### Cron Options
-
-| Option | Description |
-|--------|-------------|
-| `-a, --all` | Include disabled jobs in list |
-| `-n, --name TEXT` | Job name (required for add) |
-| `-m, --message TEXT` | Message for agent (required for add) |
-| `-e, --every INTEGER` | Run every N seconds |
-| `-c, --cron TEXT` | Cron expression (e.g., `0 9 * * *`) |
-| `--tz TEXT` | IANA timezone (e.g., `America/Vancouver`) |
-| `--at TEXT` | Run once at time (ISO format) |
-| `-d, --deliver` | Deliver response to channel |
-| `--to TEXT` | Recipient for delivery |
-| `--channel TEXT` | Channel for delivery |
-
----
-
-## Configuration Schema
-
-Key configuration sections in `~/.sarathy/config.json`:
+A representative config:
 
 ```json
 {
   "agents": {
     "defaults": {
+      "workspace": "~/.sarathy/workspace",
+      "provider": "ollama",
       "model": "llama3",
-      "temperature": 0.7,
-      "max_tokens": 4096,
-      "max_tool_iterations": 10,
-      "memory_window": 10,
-      "session_cache_size": 100,
-      "max_session_messages": 50,
-      "context_length": 8192,
-      "reasoning_effort": "low"
+      "context_length": 8192
     }
   },
   "providers": {
-    "ollama": {},
-    "lmstudio": {},
-    "custom": {
-      "apiBase": "http://localhost:8000/v1"
+    "ollama": {
+      "kind": "ollama",
+      "apiBase": "http://localhost:11434"
     }
   },
   "channels": {
-    "sendProgress": true,
-    "sendToolHints": false,
-    "telegram": {
-      "enabled": false,
-      "token": "YOUR_BOT_TOKEN",
-      "replyToMessage": true,
-      "streaming": true,
-      "reactToMessage": true,
-      "reactionEmoji": "👀"
-    },
-    "discord": {
-      "enabled": false,
-      "gateway_url": "YOUR_WEBHOOK_URL"
-    },
-    "email": {
-      "enabled": false,
-      "imap_host": "imap.example.com",
-      "smtp_host": "smtp.example.com"
+    "dashboard": {
+      "enabled": true,
+      "host": "0.0.0.0",
+      "port": 18790,
+      "streaming": true
     }
   },
   "tools": {
-    "exec": {
-      "enabled": true
-    },
-    "web": {
-      "search": {
-        "enabled": true,
-        "provider": "firecrawl",
-        "api_key": "",
-        "max_results": 5
-      }
-    },
-    "restrict_to_workspace": true,
-    "mcp_servers": {}
-  },
-  "workspace_path": "~/sarathy-workspace"
+    "restrict_to_workspace": true
+  }
 }
 ```
 
-### Web Search Configuration
+Web search supports Firecrawl and Brave. If `tools.web.search.api_key` is empty, Sarathy reads `FIRECRAWL_API_KEY` or `BRAVE_API_KEY`.
 
-The web search tool can be configured under `tools.web.search`:
+### Channels
 
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `enabled` | boolean | `true` | Enable/disable web search tool |
-| `provider` | string | `"firecrawl"` | Search provider: `"firecrawl"` or `"brave"` |
-| `api_key` | string | `""` | Provider API key (falls back to env var if empty) |
-| `max_results` | integer | `5` | Maximum number of results to return (1-10) |
+| Channel | Enable under | Notes |
+| --- | --- | --- |
+| Telegram | `channels.telegram` | Bot token, `allowFrom`, proxy, replies, streaming, reactions |
+| Discord | `channels.discord` | Bot token, `allowFrom`, gateway URL, intents, streaming |
+| Email | `channels.email` | IMAP and SMTP settings; requires `consentGranted: true` |
+| Dashboard | `channels.dashboard` | Host, port, streaming, pairing keys, optional IP allowlist |
+| Satellites | `channels.satellites` | LAN voice pucks, CIDR allowlist, music and live radio playback |
+| Backend | `channels.backend` | Localhost-only event API for agents and jobs; requires a bearer token |
 
-**Environment Variables:**
-- Firecrawl: `FIRECRAWL_API_KEY`
-- Brave: `BRAVE_API_KEY`
+All channels share `channels.sendProgress` and `channels.sendToolHints`. Telegram and Discord also support streaming and typing/progress updates.
 
-If `api_key` is empty in config, the corresponding environment variable will be used.
+### CLI reference
 
-### Telegram Configuration
+| Command | Description |
+| --- | --- |
+| `sarathy onboard` | Interactive setup wizard |
+| `sarathy agent [OPTIONS]` | Chat with the agent |
+| `sarathy status` | Show Sarathy status |
+| `sarathy gateway start\|stop\|restart\|status\|logs` | Manage the gateway |
+| `sarathy channels status` | Show channel status |
+| `sarathy dashboard start\|stop\|status\|key\|devices` | Manage the dashboard channel |
+| `sarathy cron list\|add\|remove\|enable\|update\|status\|migrate\|run` | Manage scheduled tasks |
+| `sarathy provider list\|models\|add\|set\|edit\|remove\|login` | Manage providers |
+| `sarathy mcp add\|list\|remove\|clear` | Manage MCP servers |
+| `sarathy tts set\|status\|note` | Manage the TTS backend |
+| `sarathy --version` | Show the version |
 
-The Telegram channel supports additional options under `channels.telegram`:
+Useful agent options:
 
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `enabled` | boolean | `false` | Enable Telegram channel |
-| `token` | string | `""` | Bot token from @BotFather |
-| `replyToMessage` | boolean | `false` | Reply inline to user's message |
-| `streaming` | boolean | `false` | Stream responses in real-time via drafts |
-| `reactToMessage` | boolean | `false` | Add emoji reaction to user's message while processing |
-| `reactionEmoji` | string | `"👀"` | Emoji to use for reaction |
+- `-m, --message TEXT` — send one message and exit.
+- `-s, --session TEXT` — session ID, default `cli:direct`.
+- `--markdown / --no-markdown` — render the reply as Markdown, default on.
+- `--logs / --no-logs` — show runtime logs, default off.
 
-**Features:**
-- `replyToMessage`: When enabled, bot responses appear as inline replies to user's messages
-- `streaming`: Shows real-time progress as draft messages (requires `sendProgress: true` in channels)
-- `reactToMessage`: Adds an emoji reaction to user's message while processing, removes when done
-- Media attachments show download and processing progress via drafts
+Useful gateway options:
 
-**Environment Variables:**
-- Firecrawl: `FIRECRAWL_API_KEY`
-- Brave: `BRAVE_API_KEY`
+- `-p, --port INTEGER` — gateway port, default `18790`.
+- `-v, --verbose` — verbose output.
 
-If `api_key` is empty in config, the corresponding environment variable will be used.
+There is no `sarathy jobs` command. Jobs are created by the backend and viewed in the dashboard.
 
----
+### Jobs and the dashboard job timeline
 
-## Workspace Structure
+Jobs are stored in `~/.sarathy/workspace/jobs/jobs.db` by default. `channels.backend.jobs_db_path` can point at another location.
 
-```
-~/sarathy-workspace/
-├── memory/
-│   ├── MEMORY.md      # Persistent memory
-│   └── HISTORY.md     # Conversation history
-├── skills/            # Workspace-specific skills
-└── ...                # Your files and projects
-```
+Each job has an ID, kind, title, status, repo, model, spec/result paths, timestamps, and a stream of events. The dashboard Jobs view reads the same database and shows the latest event for each job. A job left in `running` without a heartbeat is reported as stalled, so the UI never shows a live badge for work that died.
 
----
+The job lifecycle is visible in the dashboard: planned, running, completed, failed, and verified. Events include progress, verification, and failure messages, which makes the timeline useful even after the job closes.
 
-## Built-in Skills
+### Skills
 
-Sarathy includes several built-in skills:
+Skills are directories with a `SKILL.md` file: YAML frontmatter plus Markdown instructions. Sarathy scans built-in skills and workspace skills, watches for changes, and hot-reloads them without a gateway restart.
+
+Built-in skills:
 
 | Skill | Description |
-|-------|-------------|
-| `memory` | Read/write persistent memory |
-| `github` | GitHub repository operations |
-| `cron` | Schedule and manage tasks |
-| `tmux` | Terminal multiplexer control |
-| `summarize` | Summarize long content |
-| `weather` | Get weather information |
-| `clawhub` | ClawHub integration |
+| --- | --- |
+| `github` | Interact with GitHub through the `gh` CLI |
+| `weather` | Get weather from wttr.in and Open-Meteo |
+| `summarize` | Summarize URLs, files, and YouTube videos |
+| `tmux` | Remote-control tmux sessions |
+| `clawhub` | Search and install skills from the ClawHub registry |
 | `skill-creator` | Create new skills |
+| `memory` | Read and write persistent memory |
+| `cron` | Schedule and manage tasks |
 
----
+Workspace skills live in `~/.sarathy/workspace/skills/`. The skill format is adapted from OpenClaw.
 
-## Development
+### Memory
+
+Sarathy keeps two human-readable memory files in the workspace:
+
+- `memory/MEMORY.md` — durable facts, environment notes, projects, and corrections.
+- `memory/USER.md` — user profile, communication style, preferences, and workflow habits.
+
+It also keeps a SQLite knowledge base at `~/.sarathy/workspace/memory/kb.db`, with FTS5 search over facts, decisions, preferences, and provenance. The agent uses the `memory` tool for the Markdown files and the `kb` tool for the database.
+
+The default workspace also contains `AGENTS.md`, `SOUL.md`, `TOOLS.md`, `HEARTBEAT.md`, and `memory/HISTORY.md`.
+
+### Dashboard
+
+The dashboard is two SPAs that share behavior:
+
+- Desktop: `dashboard/index.html` and `dashboard/src/App.tsx`.
+- Mobile: `dashboard/mobile.html` and `dashboard/src/mobile/App.tsx`.
+
+The views cover Chat, Ask, Consult, Voice, Sessions, Files, Jobs, and Settings. The mobile shell uses the same data and controls, arranged for a phone.
+
+Development and build commands run from `dashboard/`:
 
 ```bash
-# Install in development mode
+npm run dev
+npm run build
+npm run check:spa-parity
+npm test
+npm run screenshots:readme
+```
+
+`npm run build` writes the production bundle to `sarathy/channels/dashboard/static`. The gateway serves that bundle. `npm run check:spa-parity` mechanically blocks drift between the two shells.
+
+Production dashboard setup:
+
+```bash
+sarathy dashboard start
+sarathy dashboard key list
+sarathy dashboard devices list
+```
+
+`dashboard start` enables the channel, creates a pairing key, and saves it to the workspace. Use `sarathy dashboard key add`, `sarathy dashboard key revoke`, `sarathy dashboard key delete`, and `sarathy dashboard devices prune` to manage access. The dashboard is served at the gateway URL, with the mobile shell at `/mobile`.
+
+### Development and tests
+
+Python:
+
+```bash
 pip install -e ".[dev]"
-
-# Run tests
 pytest
-
-# Lint
+pytest tests/test_file.py::test_function_name
 ruff check sarathy/
 ```
 
-## Contribution Guidelines
+Dashboard:
 
-As you can probably guess, I'm NOT interested (at the moment) to accept either feature requests or contributions to Sarathy. It is just for my own purposes. I have opened it to the public for others to get motivated (just like nanoclaw did). But if you find some security flaws and wanna be a good samaritan to point out, by all means do it.
+```bash
+cd dashboard
+npm install
+npm run dev
+npm run check:spa-parity
+npm test
+npm run build
+npm run screenshots:readme
+```
 
-At some point in future, I might consider making sarathy as a general purpose tool ^[Although the chance is pretty slim since there are tons of such claws out there.].
+The README screenshots are generated from the real app with synthetic data. The script boots Vite on a spare port, stubs the API, captures desktop and mobile Chat/Jobs views, checks the rendered text for personal identifiers, and optimizes the PNGs.
 
----
+#### Contributing
+
+This is a personal project. I am not accepting feature requests or general contributions right now. Security reports are welcome. If that changes, this section will say so.
+
+### Troubleshooting
+
+- **Gateway does not start** — check `sarathy gateway status` and `sarathy gateway logs`. Confirm `~/.sarathy/config.json` is valid and that port `18790` is free.
+- **Dashboard is blank** — build the frontend with `npm run build`, confirm `channels.dashboard.enabled` is true, and check gateway logs. If you recently rebuilt, hard-refresh to clear the service worker.
+- **Channel is not connecting** — check the token, `allowFrom` list, and network/proxy settings, then run `sarathy channels status`.
+- **Jobs view is empty** — confirm the gateway is running and that `~/.sarathy/workspace/jobs/jobs.db` exists.
+- **No model responses** — confirm the provider endpoint is reachable and `agents.defaults.provider` matches a key under `providers`.
 
 ## Changelog
 
-### 2026-03-05
-- **Fix**: Extract tool calls from reasoning_content for Ollama/Qwen3 models
-  - Some backends (like Ollama) put tool calls in reasoning_content instead of structured tool_calls field
-  - Added `_extract_tool_calls_from_reasoning()` to parse `<tool_call>` XML patterns from thinking
-  - Tool calls in reasoning are now executed just like structured tool calls
-  - Strips tool_call XML from display to avoid leaking raw XML to users
+### Recent highlights (0.22.x)
 
-### 2026-03-04
-- **Fix**: Handle thinking/reasoning tokens from models like Qwen3, DeepSeek-R1, Kimi K2.5
-  - Updated `_strip_think()` to fall back to `reasoning_content` when content becomes empty after stripping thinking blocks
-  - Added `thinking_blocks` field to `LLMResponse` for Anthropic Claude thinking
-  - Preserved `reasoning_content` in session history for multi-turn conversations with reasoning models 
+- **2026-12-01** — Consult cases are disk-first with a per-case `session.jsonl`.
+- **2026-11-30** — Satellites can play music and live internet radio; server-side stop covers voice, music, and radio.
+- **2026-11-30** — Dashboard mermaid diagrams fit the window and support classic or hand-drawn styling.
+- **2026-11-30** — Consult renders openUI and diagrams, with follow-up answers inline.
+- **2026-11-30** — Sessions show a cache/disk drift banner with an operator override.
+- **2026-11-29** — Consult was rebuilt as a single chat thread with a persona picker in both dashboard shells.
+- **2026-11-29** — Deleting a session no longer unlinks the dashboard transcript.
+- **2026-11-28** — Channel startup retries and no longer races the gateway port on restart.
+- **2026-11-20** — Usage surfaces show all enabled channels and all-time windows.
+- **2026-11-19** — Satellites channel for LAN voice pucks, with CIDR auth and one-wake sessions.
+
+Older changes are in the git history.

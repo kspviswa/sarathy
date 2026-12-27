@@ -98,7 +98,7 @@ export function ThemeToggle({
             style={{ position: "fixed", top: pos.top, left: pos.left, width: MENU_WIDTH }}
             className="z-[100] overflow-hidden rounded-xl border bg-popover p-1 text-popover-foreground shadow-xl"
           >
-            <div className="px-2 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <div className="px-2 pb-1 pt-1.5 text-[11px] font-semibold text-muted-foreground">
               Appearance
             </div>
             {THEMES.map((option) => {

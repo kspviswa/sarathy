@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { AskThreadList } from "@/components/ask/AskThreadList";
+import { TabStrip } from "@/components/ui/tab-strip";
 import {
   getAskListMode,
   setAskListMode,
@@ -8,6 +9,11 @@ import {
   type AskListMode,
 } from "@/lib/ask";
 import { cn } from "@/lib/utils";
+
+const MODES: { id: AskListMode; label: string }[] = [
+  { id: "chats", label: "Chats" },
+  { id: "asks", label: "Asks" },
+];
 
 /**
  * The Sessions surface — a `Chats / Asks` switch.
@@ -42,42 +48,17 @@ export function SessionsPanel({
 
   return (
     <div className={cn("flex h-full min-h-0 flex-col", className)} data-testid={testId}>
-      <div
-        className="flex shrink-0 gap-1 border-b p-2"
-        role="tablist"
-        aria-label="Session list"
-        data-testid="sessions-mode-toggle"
-      >
-        {(
-          [
-            { id: "chats", label: "Chats" },
-            { id: "asks", label: "Asks" },
-          ] as const
-        ).map((option) => {
-          const active = mode === option.id;
-          return (
-            <button
-              key={option.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => {
-                setAskListMode(option.id);
-                setMode(option.id);
-              }}
-              data-testid={`sessions-mode-${option.id}`}
-              className={cn(
-                "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-                active
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-accent hover:text-foreground",
-              )}
-            >
-              {option.label}
-            </button>
-          );
-        })}
-      </div>
+      <TabStrip
+        tabs={MODES}
+        active={mode}
+        onSelect={(id) => {
+          setAskListMode(id);
+          setMode(id);
+        }}
+        label="Session list"
+        testId="sessions-mode-toggle"
+        tabTestId={(id) => `sessions-mode-${id}`}
+      />
 
       <div className="min-h-0 flex-1 overflow-hidden" data-testid="sessions-mode-content">
         {mode === "chats" ? chats : <AskThreadList onOpenThread={onOpenAsk} />}

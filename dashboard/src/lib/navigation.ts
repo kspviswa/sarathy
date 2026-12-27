@@ -14,6 +14,7 @@ export type SettingsSegment =
   | "form"
   | "appearance"
   | "json"
+  | "clients"
   | "devices"
   | "status"
   | "usage";
@@ -69,6 +70,9 @@ export function toSection(tab: string | undefined | null): NavTarget | null {
       return { section: "settings", settingsSegment: "form" };
     case "status":
       return { section: "settings", settingsSegment: "status" };
+    // "A machine wants to connect" and "waiting for you" notices land here.
+    case "clients":
+      return { section: "settings", settingsSegment: "clients" };
     case "settings":
       return { section: "settings" };
     default:

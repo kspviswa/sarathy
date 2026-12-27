@@ -132,7 +132,7 @@ export function ArchiveBrowser({
 
         {groups.map((group) => (
           <section key={group.label} className="mb-3">
-            <h3 className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <h3 className="px-2 py-1 text-[11px] font-semibold text-muted-foreground">
               {group.label}
             </h3>
             <ul className="space-y-0.5">

@@ -236,7 +236,7 @@ export function SessionsView({
               </div>
             ) : sessions.length === 0 ? (
               <p className="p-3 text-sm text-muted-foreground" data-testid="sessions-empty">
-                No archived sessions yet
+                No past chats yet. When you start a new chat, the old one is kept here.
               </p>
             ) : !selectedDay ? (
               <SessionCalendar

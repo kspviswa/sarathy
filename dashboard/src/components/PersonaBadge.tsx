@@ -65,7 +65,7 @@ export function PersonaBadge({
         {name}
       </span>
       {variant !== "chip" && (
-        <span className="shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+        <span className="shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] text-muted-foreground">
           {classLabel}
         </span>
       )}

@@ -1,6 +1,7 @@
 import type { Quote } from "./quotes";
 import type { SlashCommand } from "./palette";
 import type {
+  ClientsResponse,
   ConfigResponse,
   ConsultCaseDetail,
   ConsultThread,
@@ -70,6 +71,13 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     throw new Error(message);
   }
   return res.json() as Promise<T>;
+}
+
+function clientAction(id: string, action: "accept" | "reject" | "revoke", code?: string) {
+  return request<{ ok: boolean }>(`/api/clients/${encodeURIComponent(id)}/${action}`, {
+    method: "POST",
+    body: JSON.stringify(code ? { code } : {}),
+  });
 }
 
 export const api = {
@@ -295,6 +303,16 @@ export const api = {
     }),
 
   /** Paired-device management (spec 128 §A). Shared by both SPAs. */
+  /** Machines running the Sarathy client. `code` proves which key was looked at. */
+  clients: {
+    list: () => request<ClientsResponse>("/api/clients"),
+    accept: (id: string, code: string) => clientAction(id, "accept", code),
+    reject: (id: string, code: string) => clientAction(id, "reject", code),
+    revoke: (id: string) => clientAction(id, "revoke"),
+    forget: (id: string) =>
+      request<{ ok: boolean }>(`/api/clients/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  },
+
   devices: {
     list: () => request<DevicesResponse>("/api/devices"),
     /**

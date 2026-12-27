@@ -97,9 +97,9 @@ describe("DevicesPanel", () => {
 
     await waitFor(() => expect(screen.getByText("Laptop")).toBeInTheDocument());
     expect(screen.getByText("Phone")).toBeInTheDocument();
-    expect(screen.getAllByText("this device")).toHaveLength(1);
+    expect(screen.getAllByText("This device")).toHaveLength(1);
     // The stale tablet gets flagged, the others don't.
-    expect(screen.getAllByText("stale")).toHaveLength(1);
+    expect(screen.getAllByText("Not seen lately")).toHaveLength(1);
     expect(api.devices.list).toHaveBeenCalledTimes(1);
   });
 

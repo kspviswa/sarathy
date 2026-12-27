@@ -1,7 +1,8 @@
-import { Briefcase, FileText, Loader2, ChevronLeft } from "lucide-react";
+import { FileText, Loader2, ChevronLeft, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { JobList, JobStatus } from "@/components/JobStatus";
 import { MarkdownBubble } from "@/components/MarkdownBubble";
 import { api } from "@/lib/api";
 import type { Job, JobDetailResponse, JobEvent } from "@/lib/types";
@@ -11,23 +12,11 @@ import { Card } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 
-const STATUS_COLORS: Record<string, string> = {
-  running: "bg-blue-100 text-blue-800 border-blue-200",
-  needs_input: "bg-amber-100 text-amber-800 border-amber-200",
-  verified: "bg-green-100 text-green-800 border-green-200",
-  completed: "bg-green-100 text-green-800 border-green-200",
-  failed: "bg-red-100 text-red-800 border-red-200",
-  cancelled: "bg-gray-100 text-gray-800 border-gray-200",
-  planned: "bg-gray-100 text-gray-800 border-gray-200",
-  superseded: "bg-gray-100 text-gray-800 border-gray-200",
-  paused: "bg-gray-100 text-gray-800 border-gray-200",
-};
-
 const LEVEL_COLORS: Record<string, string> = {
   info: "text-muted-foreground",
-  warn: "text-amber-600",
-  error: "text-red-600",
-  action: "text-blue-600",
+  warn: "text-warning",
+  error: "text-destructive",
+  action: "text-info",
 };
 
 function formatDate(ts: string): string {
@@ -131,18 +120,6 @@ export function JobsView() {
     }
   }, [selectedJob]);
 
-  const statusBadge = (status: string) => (
-    <Badge
-      variant="outline"
-      className={cn(
-        "text-xs font-medium",
-        STATUS_COLORS[status] || "bg-gray-100 text-gray-800 border-gray-200",
-      )}
-    >
-      {status.replace("_", " ")}
-    </Badge>
-  );
-
   const levelBadge = (level: string) => (
     <Badge
       variant="outline"
@@ -177,7 +154,7 @@ export function JobsView() {
                       {selectedJob.job.title}
                     </h2>
                     <div className="flex items-center gap-2 mt-1">
-                      {statusBadge(selectedJob.job.status)}
+                      <JobStatus job={selectedJob.job} />
                       <span className="text-xs text-muted-foreground">
                         {selectedJob.job.kind}
                       </span>
@@ -229,7 +206,7 @@ export function JobsView() {
 
             <Card>
               <div className="p-4">
-                <h3 className="font-medium mb-3">Event Timeline</h3>
+                <h3 className="font-medium mb-3">Events</h3>
                 {selectedJob.events.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No events</p>
                 ) : (
@@ -318,76 +295,25 @@ export function JobsView() {
             disabled={loading}
             className="gap-1"
           >
-            <Loader2 className={cn("size-4", loading && "animate-spin")} />
+            <RefreshCw className={cn("size-4", loading && "animate-spin")} />
             Refresh
           </Button>
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto p-4">
+      <div className="flex-1 overflow-y-auto">
         {loading ? (
           <div className="flex items-center justify-center h-full">
             <Loader2 className="size-6 animate-spin text-muted-foreground" />
           </div>
         ) : jobs.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center">
-            <Briefcase className="size-12 text-muted-foreground/50 mb-3" />
-            <p className="text-muted-foreground">No jobs yet</p>
+            <p className="text-sm font-medium">No jobs yet</p>
+            <p className="mt-1 max-w-xs text-sm text-muted-foreground">
+              Ask Sarathy in chat to do something longer, and you can follow it here.
+            </p>
           </div>
         ) : (
-          <div className="space-y-2">
-            {jobs.map((job) => (
-              <Button
-                key={job.id}
-                variant="outline"
-                className={cn(
-                  "w-full justify-start text-left gap-3 p-3 transition-colors hover:bg-accent",
-                  "hover:shadow-sm whitespace-normal h-auto",
-                )}
-                onClick={() => openJob(job.id)}
-              >
-                {/* ONE column, and every line wraps (spec 142 §A).
-                    It used to be two: the text, plus a fixed 200px column on the
-                    right for the last event. On a 390px screen that left the
-                    title about 146px — a job title is easily 1000px of text, so
-                    `truncate` turned it into an unreadable stub. The event moves
-                    BELOW the metadata, which gives the title the full width, and
-                    `line-clamp-2` matches what the desktop card already does. */}
-                <div className="flex-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 mb-1">
-                    <span className="font-mono text-sm font-medium">
-                      #{job.id}
-                    </span>
-                    {statusBadge(job.status)}
-                    <span className="min-w-0 text-xs text-muted-foreground">
-                      {job.kind}
-                    </span>
-                  </div>
-                  <h3 className="font-medium leading-snug line-clamp-2">
-                    {job.title}
-                  </h3>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs text-muted-foreground">
-                    {job.repo && (
-                      <span className="font-mono min-w-0">{job.repo}</span>
-                    )}
-                    {job.model && (
-                      <span className="font-mono min-w-0">{job.model}</span>
-                    )}
-                    <span className="whitespace-nowrap">
-                      {formatRelativeTime(job.updated_at)}
-                    </span>
-                  </div>
-                  {job.last_event && (
-                    <div className="mt-1.5 text-xs text-muted-foreground">
-                      <p className="line-clamp-2">{job.last_event.message}</p>
-                      <span className="text-[10px]">
-                        {formatRelativeTime(job.last_event.ts)}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </Button>
-            ))}
-          </div>
+          <JobList jobs={jobs} onOpen={(id) => void openJob(id)} />
         )}
       </div>
     </div>

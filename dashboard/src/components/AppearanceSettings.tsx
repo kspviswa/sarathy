@@ -2,12 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  Section,
+  SectionContent,
+  SectionDescription,
+  SectionHeader,
+  SectionTitle,
+} from "@/components/ui/section";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -79,15 +79,15 @@ export function AppearanceSettings() {
 
   return (
     <div className="flex flex-col gap-4" data-testid="settings-appearance">
-      <Card>
-        <CardHeader>
-          <CardTitle>Appearance</CardTitle>
-          <CardDescription>
+      <Section>
+        <SectionHeader>
+          <SectionTitle>Appearance</SectionTitle>
+          <SectionDescription>
             Choose fonts for the app chrome and for composed / generated text.
             System fonts load on demand — not a hardcoded shortlist.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-6">
+          </SectionDescription>
+        </SectionHeader>
+        <SectionContent className="flex flex-col gap-6">
           <div className="flex flex-col gap-2">
             <Button
               type="button"
@@ -131,7 +131,7 @@ export function AppearanceSettings() {
             value={selectValue(appFont)}
             families={familiesWith(families, appFont)}
             onChange={persistApp}
-            previewText="Sarathy · Settings · Sessions · Jobs"
+            previewText="Sarathy, Settings, Sessions, Jobs"
             testId="appearance-app-font"
           />
 
@@ -145,8 +145,8 @@ export function AppearanceSettings() {
             previewText="The quick brown fox jumps over the lazy dog."
             testId="appearance-composed-font"
           />
-        </CardContent>
-      </Card>
+        </SectionContent>
+      </Section>
     </div>
   );
 }

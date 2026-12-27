@@ -169,15 +169,15 @@ describe("UsageCard — renders headline stats from mocked api.usageSummary", ()
 
     // Check for total tokens (formatted as 70.0K by formatNumber)
     expect(screen.getByText("70.0K")).toBeInTheDocument();
-    expect(screen.getByText("Total Tokens")).toBeInTheDocument();
+    expect(screen.getByText("Total tokens")).toBeInTheDocument();
 
     // Check for cached tokens (formatted as 15.0K)
     expect(screen.getByText("15.0K")).toBeInTheDocument();
-    expect(screen.getByText("Cached Tokens")).toBeInTheDocument();
+    expect(screen.getByText("Cached tokens")).toBeInTheDocument();
 
     // Check for cache hit %
     expect(screen.getByText("30.0%")).toBeInTheDocument();
-    expect(screen.getByText("Cache Hit %")).toBeInTheDocument();
+    expect(screen.getByText("Read from cache")).toBeInTheDocument();
   });
 
   it("renders per-model rows with truncated model IDs", async () => {
@@ -273,9 +273,9 @@ describe("UsageCard — renders 'no data' state when available: false", () => {
 
     expect(screen.getByText("No usage data yet.")).toBeInTheDocument();
     // Should not show headline stats
-    expect(screen.queryByText("Total Tokens")).not.toBeInTheDocument();
-    expect(screen.queryByText("Cached Tokens")).not.toBeInTheDocument();
-    expect(screen.queryByText("Cache Hit %")).not.toBeInTheDocument();
+    expect(screen.queryByText("Total tokens")).not.toBeInTheDocument();
+    expect(screen.queryByText("Cached tokens")).not.toBeInTheDocument();
+    expect(screen.queryByText("Read from cache")).not.toBeInTheDocument();
   });
 });
 

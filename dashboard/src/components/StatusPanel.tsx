@@ -2,37 +2,42 @@ import {
   Activity,
   AlertTriangle,
   CheckCircle2,
-  HardDrive,
   LogOut,
   Moon,
   Plug,
   RefreshCw,
-  Server,
   Smartphone,
   Sun,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { StatusMark } from "@/components/StatusMark";
 import { Logo } from "@/components/logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Section, SectionContent, SectionDescription, SectionHeader, SectionTitle } from "@/components/ui/section";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Separator } from "@/components/ui/separator";
 import { clearToken, api } from "@/lib/api";
+import { formatLastSeen } from "@/lib/devices";
 import { useTheme } from "@/lib/theme";
 import type { StatusResponse } from "@/lib/types";
 
+/** The gateway writes "-0500"; Safari only reads "-05:00". */
+function checkedAgo(stamp: string): string {
+  const ms = Date.parse(stamp.replace(/([+-]\d\d)(\d\d)$/, "$1:$2"));
+  return Number.isNaN(ms) ? stamp : formatLastSeen(ms / 1000);
+}
+
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4 py-2">
-      <span className="text-sm text-muted-foreground">{label}</span>
+    <div className="flex items-center justify-between gap-4 border-b py-2.5 last:border-b-0">
+      <span className="shrink-0 text-sm text-muted-foreground">{label}</span>
       <span className="min-w-0 truncate text-right text-sm font-medium">{value}</span>
     </div>
   );
@@ -56,15 +61,14 @@ function McpCard({ status }: { status: StatusResponse | null }) {
   const failing = mcp?.failing ?? [];
 
   return (
-    <Card data-testid="settings-mcp">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Plug className="size-4 text-primary" />
+    <Section data-testid="settings-mcp">
+      <SectionHeader>
+        <SectionTitle>
           MCP servers
-        </CardTitle>
-        <CardDescription>Tool servers the assistant connects to</CardDescription>
-      </CardHeader>
-      <CardContent>
+        </SectionTitle>
+        <SectionDescription>Tool servers the assistant connects to</SectionDescription>
+      </SectionHeader>
+      <SectionContent>
         {!status ? (
           <p className="text-sm text-muted-foreground">Status unavailable</p>
         ) : entries.length === 0 ? (
@@ -73,12 +77,12 @@ function McpCard({ status }: { status: StatusResponse | null }) {
           <div className="flex flex-col gap-3">
             {failing.length > 0 ? (
               <div
-                className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3"
+                className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3"
                 data-testid="settings-mcp-warning"
               >
-                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden />
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
                 <div className="text-sm">
-                  <p className="font-medium text-amber-600 dark:text-amber-400">
+                  <p className="font-medium text-foreground">
                     {failing.length === 1
                       ? `1 server is unreachable: ${failing[0]}`
                       : `${failing.length} servers are unreachable`}
@@ -99,17 +103,17 @@ function McpCard({ status }: { status: StatusResponse | null }) {
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2">
                       {failed ? (
-                        <AlertTriangle className="size-3.5 shrink-0 text-amber-500" aria-hidden />
+                        <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-hidden />
                       ) : pending ? (
                         <Plug className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
                       ) : (
-                        <CheckCircle2 className="size-3.5 shrink-0 text-emerald-500" aria-hidden />
+                        <CheckCircle2 className="size-3.5 shrink-0 text-success" aria-hidden />
                       )}
                       <span className="truncate text-sm font-medium">{name}</span>
                     </div>
                     <span
                       className={`min-w-0 truncate text-right text-xs ${
-                        failed ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"
+                        failed ? "text-foreground" : "text-muted-foreground"
                       }`}
                       title={entry.error || undefined}
                     >
@@ -139,12 +143,12 @@ function McpCard({ status }: { status: StatusResponse | null }) {
               );
             })}
             {mcp?.checked_at ? (
-              <p className="text-xs text-muted-foreground">Last checked {mcp.checked_at}</p>
+              <p className="text-xs text-muted-foreground">Checked {checkedAgo(mcp.checked_at)}</p>
             ) : null}
           </div>
         )}
-      </CardContent>
-    </Card>
+      </SectionContent>
+    </Section>
   );
 }
 
@@ -160,15 +164,14 @@ function DiskCard({ status }: { status: StatusResponse | null }) {
   const warn = level === "warn" || level === "critical";
 
   return (
-    <Card data-testid="settings-disk">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <HardDrive className="size-4 text-primary" />
+    <Section data-testid="settings-disk">
+      <SectionHeader>
+        <SectionTitle>
           Disk
-        </CardTitle>
-        <CardDescription>Free space on the root filesystem</CardDescription>
-      </CardHeader>
-      <CardContent>
+        </SectionTitle>
+        <SectionDescription>Free space on the root filesystem</SectionDescription>
+      </SectionHeader>
+      <SectionContent>
         {!status || !disk ? (
           <p className="text-sm text-muted-foreground">Status unavailable</p>
         ) : level === "unknown" ? (
@@ -178,11 +181,11 @@ function DiskCard({ status }: { status: StatusResponse | null }) {
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 {level === "critical" ? (
-                  <AlertTriangle className="size-3.5 shrink-0 text-red-500" aria-hidden />
+                  <AlertTriangle className="size-3.5 shrink-0 text-destructive" aria-hidden />
                 ) : level === "warn" ? (
-                  <AlertTriangle className="size-3.5 shrink-0 text-amber-500" aria-hidden />
+                  <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-hidden />
                 ) : (
-                  <CheckCircle2 className="size-3.5 shrink-0 text-emerald-500" aria-hidden />
+                  <CheckCircle2 className="size-3.5 shrink-0 text-success" aria-hidden />
                 )}
                 <span className="text-sm font-medium">
                   {disk.free_gb} GiB free
@@ -192,9 +195,9 @@ function DiskCard({ status }: { status: StatusResponse | null }) {
               <span
                 className={`text-xs ${
                   level === "critical"
-                    ? "text-red-600 dark:text-red-400"
+                    ? "text-foreground"
                     : level === "warn"
-                      ? "text-amber-600 dark:text-amber-400"
+                      ? "text-foreground"
                       : "text-muted-foreground"
                 }`}
               >
@@ -205,14 +208,14 @@ function DiskCard({ status }: { status: StatusResponse | null }) {
               <div
                 className={`flex items-start gap-2 rounded-md border p-3 ${
                   level === "critical"
-                    ? "border-red-500/40 bg-red-500/10"
-                    : "border-amber-500/40 bg-amber-500/10"
+                    ? "border-destructive/40 bg-destructive/10"
+                    : "border-warning/40 bg-warning/10"
                 }`}
                 data-testid="settings-disk-warning"
               >
                 <AlertTriangle
                   className={`mt-0.5 size-4 shrink-0 ${
-                    level === "critical" ? "text-red-500" : "text-amber-500"
+                    level === "critical" ? "text-destructive" : "text-warning"
                   }`}
                   aria-hidden
                 />
@@ -220,8 +223,8 @@ function DiskCard({ status }: { status: StatusResponse | null }) {
                   <p
                     className={`font-medium ${
                       level === "critical"
-                        ? "text-red-600 dark:text-red-400"
-                        : "text-amber-600 dark:text-amber-400"
+                        ? "text-foreground"
+                        : "text-foreground"
                     }`}
                   >
                     {level === "critical"
@@ -235,12 +238,12 @@ function DiskCard({ status }: { status: StatusResponse | null }) {
               </div>
             ) : null}
             {disk.checked_at ? (
-              <p className="text-xs text-muted-foreground">Checked {disk.checked_at}</p>
+              <p className="text-xs text-muted-foreground">Checked {checkedAgo(disk.checked_at)}</p>
             ) : null}
           </div>
         )}
-      </CardContent>
-    </Card>
+      </SectionContent>
+    </Section>
   );
 }
 
@@ -270,7 +273,7 @@ export function StatusPanel({
   }
 
   return (
-    <div className="flex flex-col gap-4" data-testid="settings-status">
+    <div className="flex flex-col gap-10" data-testid="settings-status">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <Logo size={44} />
@@ -350,29 +353,28 @@ export function StatusPanel({
         </div>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Server className="size-4 text-primary" />
+      <Section>
+        <SectionHeader>
+          <SectionTitle>
             Gateway
-          </CardTitle>
-          <CardDescription>Assistant process status</CardDescription>
-        </CardHeader>
-        <CardContent>
+          </SectionTitle>
+          <SectionDescription>The process that runs Sarathy and this page</SectionDescription>
+        </SectionHeader>
+        <SectionContent>
           {status ? (
             <>
-              <div className="flex items-center gap-2 pb-2">
-                <span
-                  className={`inline-block size-2.5 rounded-full ${status.gateway.running ? "bg-emerald-500" : "bg-destructive"}`}
-                />
-                <Badge variant={status.gateway.running ? "default" : "destructive"}>
-                  {status.gateway.running ? "Running" : "Stopped"}
-                </Badge>
-                {status.gateway.pid ? (
-                  <span className="text-xs text-muted-foreground">pid {status.gateway.pid}</span>
-                ) : null}
-              </div>
-              <Separator />
+              <Row
+                label="State"
+                value={
+                  <StatusMark
+                    tone={status.gateway.running ? "good" : "bad"}
+                    className="text-sm"
+                  >
+                    {status.gateway.running ? "Running" : "Stopped"}
+                    {status.gateway.pid ? `, process ${status.gateway.pid}` : ""}
+                  </StatusMark>
+                }
+              />
               <Row label="Model" value={status.model || "—"} />
               <Row label="Provider" value={status.provider || "—"} />
               <Row
@@ -383,21 +385,20 @@ export function StatusPanel({
           ) : (
             <p className="text-sm text-muted-foreground">Status unavailable</p>
           )}
-        </CardContent>
-      </Card>
+        </SectionContent>
+      </Section>
 
       <McpCard status={status} />
 
       <DiskCard status={status} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Activity className="size-4 text-primary" />
+      <Section>
+        <SectionHeader>
+          <SectionTitle>
             Channels
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
+          </SectionTitle>
+        </SectionHeader>
+        <SectionContent>
           {status && status.channels.length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {status.channels.map((c) => (
@@ -409,17 +410,16 @@ export function StatusPanel({
           ) : (
             <p className="text-sm text-muted-foreground">No channels active</p>
           )}
-        </CardContent>
-      </Card>
+        </SectionContent>
+      </Section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Server className="size-4 text-primary" />
+      <Section>
+        <SectionHeader>
+          <SectionTitle>
             Dashboard
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
+          </SectionTitle>
+        </SectionHeader>
+        <SectionContent>
           {status?.dashboard ? (
             <>
               <Row
@@ -439,8 +439,8 @@ export function StatusPanel({
           ) : (
             <p className="text-sm text-muted-foreground">Dashboard info unavailable</p>
           )}
-        </CardContent>
-      </Card>
+        </SectionContent>
+      </Section>
     </div>
   );
 }

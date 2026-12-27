@@ -20,6 +20,10 @@
   --accent-foreground: oklch(0.315 0.105 293.4);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.985 0 0);
+  /* States, not brand: they follow light or dark, and every palette shares them. */
+  --success: oklch(0.6 0.14 150);
+  --warning: oklch(0.68 0.16 60);
+  --info: oklch(0.58 0.15 245);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.541 0.231 293.031);
@@ -47,6 +51,9 @@
   --accent-foreground: oklch(0.894 0.057 293.283);
   --destructive: oklch(0.704 0.191 22.216);
   --destructive-foreground: oklch(0.985 0 0);
+  --success: oklch(0.76 0.15 155);
+  --warning: oklch(0.8 0.15 75);
+  --info: oklch(0.72 0.13 245);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.606 0.25 292.717);
@@ -143,6 +150,9 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);

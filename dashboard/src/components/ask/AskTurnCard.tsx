@@ -206,7 +206,7 @@ export function AskTurnCard({
         {/* ---------------------------------------------------------- answer */}
         {(hasAnswer || streaming) && (
           <div className="flex flex-col gap-2" data-testid="ask-answer">
-            <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+            <h3 className="text-sm font-semibold text-muted-foreground">
               Answer
             </h3>
             <div data-chat-body="">

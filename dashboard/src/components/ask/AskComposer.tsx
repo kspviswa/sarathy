@@ -275,7 +275,7 @@ export function AskComposer({
     <div
       className={cn(
         "flex flex-col gap-2",
-        isMobile ? "border-t bg-background p-3" : "border-t bg-background/80 backdrop-blur",
+        isMobile ? "border-t bg-background p-3" : "border-t bg-background p-3",
       )}
       data-testid="ask-composer"
     >

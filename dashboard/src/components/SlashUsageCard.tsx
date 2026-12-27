@@ -85,7 +85,7 @@ function KeyValueRows({ rows }: { rows: ParsedKeyValueRow[] }) {
     <dl className="divide-y divide-border rounded-lg border border-border" data-testid="usage-rows">
       {rows.map((r, i) => (
         <div key={`${r.key}-${i}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3 py-2">
-          <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{r.key}</dt>
+          <dt className="text-xs font-medium text-muted-foreground">{r.key}</dt>
           <dd className="min-w-0 flex-1 break-words text-sm">{r.value}</dd>
         </div>
       ))}

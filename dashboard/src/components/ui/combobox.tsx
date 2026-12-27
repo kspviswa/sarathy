@@ -141,7 +141,7 @@ export function Combobox({
             groups.map((g, gi) => (
               <div key={g.name ?? `g${gi}`}>
                 {g.name ? (
-                  <p className="px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <p className="px-2 pb-1 pt-2 text-[11px] font-semibold text-muted-foreground">
                     {g.name}
                   </p>
                 ) : null}

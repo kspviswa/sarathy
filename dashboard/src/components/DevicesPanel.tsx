@@ -247,27 +247,19 @@ export function DevicesPanel() {
                   <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                     <span className="min-w-0">{label}</span>
                     {device.current ? (
-                      <Badge variant="default" className="text-[10px]">
-                        this device
-                      </Badge>
+                      <Badge variant="secondary">This device</Badge>
                     ) : null}
                     {stale ? (
-                      <Badge variant="outline" className="text-[10px]">
-                        stale
-                      </Badge>
+                      <Badge variant="outline">Not seen lately</Badge>
                     ) : null}
                   </p>
-                  {/* Wraps instead of clipping: "b491d2 · notifications on ·
-                      seen 14m ago" is a sentence, and one line of it does not fit
+                  {/* Wraps instead of clipping: "Seen 14m ago, notifications
+                      on, ID b491d2" is a sentence, and one line of it does not fit
                       a 390px row (spec 142 §A). */}
                   <p className="text-xs text-muted-foreground">
+                    Seen {formatLastSeen(device.lastSeen)}, notifications{" "}
+                    {device.notificationsEnabled === false ? "off" : "on"}, ID{" "}
                     <span className="font-mono">{device.shortId}</span>
-                    {" · "}
-                    {device.notificationsEnabled === false
-                      ? "notifications off"
-                      : "notifications on"}
-                    {" · seen "}
-                    {formatLastSeen(device.lastSeen)}
                   </p>
                 </div>
               </div>

@@ -14,18 +14,21 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { AppearanceSettings } from "@/components/AppearanceSettings";
+import { ClientsPanel } from "@/components/ClientsPanel";
 import { DevicesPanel } from "@/components/DevicesPanel";
 import { StatusPanel } from "@/components/StatusPanel";
 import { UsageCard } from "@/components/UsageCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  Section,
+  SectionContent,
+  SectionDescription,
+  SectionHeader,
+  SectionTitle,
+} from "@/components/ui/section";
+import { TabStrip } from "@/components/ui/tab-strip";
+import type { SettingsSegment } from "@/lib/navigation";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import {
   Dialog,
@@ -67,22 +70,17 @@ import { cn } from "@/lib/utils";
  * the two shells cannot drift (HARD LESSON 22).
  */
 
-export type SettingsSegment =
-  | "form"
-  | "appearance"
-  | "json"
-  | "devices"
-  | "status"
-  | "usage";
+export type { SettingsSegment };
 
 /** The segments, in the order they are shown. */
 export const SETTINGS_SEGMENTS: { id: SettingsSegment; label: string }[] = [
-  { id: "form", label: "Form" },
+  { id: "form", label: "General" },
   { id: "appearance", label: "Appearance" },
-  { id: "json", label: "JSON" },
+  { id: "clients", label: "Clients" },
   { id: "devices", label: "Devices" },
   { id: "status", label: "Status" },
   { id: "usage", label: "Usage" },
+  { id: "json", label: "JSON" },
 ];
 
 type FieldType = "text" | "number" | "boolean" | "select";
@@ -225,28 +223,24 @@ const MODALITIES: {
   label: string;
   blurb: string;
   Icon: typeof Bot;
-  tint: string;
 }[] = [
   {
     role: "main",
     label: "Main",
-    blurb: "Sarathy's own voice — chat, voice notes and interactive turns.",
+    blurb: "Answers you in chat, voice notes and voice mode.",
     Icon: Bot,
-    tint: "text-violet-500",
   },
   {
     role: "local",
     label: "Local",
-    blurb: "Backs /local and cheap async side turns on your own hardware.",
+    blurb: "Runs /local and small background turns on your own hardware.",
     Icon: Cpu,
-    tint: "text-emerald-500",
   },
   {
     role: "image",
     label: "Image",
-    blurb: "Vision — describes pictures before the main model sees them.",
+    blurb: "Describes pictures before the main model sees them.",
     Icon: ImageIcon,
-    tint: "text-sky-500",
   },
 ];
 
@@ -428,41 +422,20 @@ export function SettingsView({
       )}
       data-testid="settings-view"
     >
-      {/* The segmented control. On mobile it scrolls sideways so five
-          segments still fit on a 320px screen. */}
-      <div
-        className="flex shrink-0 gap-1 overflow-x-auto border-b p-2"
-        role="tablist"
-        aria-label="Settings sections"
-        data-testid="settings-segments"
-      >
-        {SETTINGS_SEGMENTS.map((option) => {
-          const active = segment === option.id;
-          return (
-            <button
-              key={option.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setSegment(option.id)}
-              data-testid={`settings-segment-${option.id}`}
-              className={cn(
-                "shrink-0 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-                active
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-accent hover:text-foreground",
-              )}
-            >
-              {option.label}
-            </button>
-          );
-        })}
-      </div>
+      <TabStrip
+        tabs={SETTINGS_SEGMENTS}
+        active={segment}
+        onSelect={setSegment}
+        label="Settings sections"
+        testId="settings-segments"
+        tabTestId={(id) => `settings-segment-${id}`}
+      />
 
       <div
         className={cn(
           "min-h-0 flex-1",
-          variant === "mobile" ? "overflow-y-auto p-3" : "p-4",
+          variant === "mobile" ? "overflow-y-auto p-4" : "px-4 py-6",
+          "*:max-w-3xl",
         )}
         data-testid="settings-content"
       >
@@ -479,8 +452,8 @@ export function SettingsView({
         {segment !== "appearance" && !loading ? (
           <>
             {restartRequired && (
-              <Card className="mb-4 border-primary/40 bg-primary/5">
-                <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <Section className="mb-8 rounded-xl border border-primary/50">
+                <SectionContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-sm">
                     <Badge variant="default" className="mr-2">
                       Restart required
@@ -491,12 +464,12 @@ export function SettingsView({
                     <RotateCw className={restarting ? "animate-spin" : ""} />
                     {restarting ? "Restarting…" : "Restart gateway"}
                   </Button>
-                </CardContent>
-              </Card>
+                </SectionContent>
+              </Section>
             )}
 
             {segment === "form" && (
-              <div className="flex flex-col gap-4" data-testid="settings-form">
+              <div className="flex flex-col gap-10" data-testid="settings-form">
                 <ProvidersSection providers={providers} reload={reloadProviders} />
                 <ModalitiesSection
                   providers={providers}
@@ -504,17 +477,17 @@ export function SettingsView({
                   reload={reloadProviders}
                 />
 
-                <Card>
-                  <CardHeader>
-                    <CardTitle>Settings</CardTitle>
-                    <CardDescription>
+                <Section>
+                  <SectionHeader>
+                    <SectionTitle>Settings</SectionTitle>
+                    <SectionDescription>
                       Edit Sarathy configuration. Secrets show as placeholder values.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="flex flex-col gap-6">
+                    </SectionDescription>
+                  </SectionHeader>
+                  <SectionContent className="flex flex-col gap-6">
                     {SECTIONS.map((section) => (
                       <div key={section.title} className="flex flex-col gap-4">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        <p className="text-sm font-semibold">
                           {section.title}
                         </p>
                         {section.fields.map((field) => {
@@ -571,8 +544,8 @@ export function SettingsView({
                       <Save />
                       {saving ? "Saving…" : "Save"}
                     </Button>
-                  </CardContent>
-                </Card>
+                  </SectionContent>
+                </Section>
               </div>
             )}
 
@@ -591,6 +564,12 @@ export function SettingsView({
                     {saving ? "Saving…" : "Save"}
                   </Button>
                 </div>
+              </div>
+            )}
+
+            {segment === "clients" && (
+              <div data-testid="settings-clients">
+                <ClientsPanel />
               </div>
             )}
 
@@ -765,20 +744,20 @@ function ProvidersSection({
   }
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-start justify-between gap-3">
+    <Section>
+      <SectionHeader className="flex flex-row items-start justify-between gap-3">
         <div>
-          <CardTitle>Providers</CardTitle>
-          <CardDescription>
-            Endpoints Sarathy can talk to — any number, any mix.
-          </CardDescription>
+          <SectionTitle>Providers</SectionTitle>
+          <SectionDescription>
+            The model services Sarathy can use.
+          </SectionDescription>
         </div>
         <Button size="sm" onClick={openAdd}>
           <Plus />
           Add provider
         </Button>
-      </CardHeader>
-      <CardContent>
+      </SectionHeader>
+      <SectionContent>
         {providers.length === 0 ? (
           <p className="text-sm text-muted-foreground">No providers configured yet.</p>
         ) : (
@@ -829,7 +808,7 @@ function ProvidersSection({
             ))}
           </div>
         )}
-      </CardContent>
+      </SectionContent>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent>
@@ -904,7 +883,7 @@ function ProvidersSection({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Card>
+    </Section>
   );
 }
 
@@ -922,14 +901,14 @@ function ModalitiesSection({
   reload: () => Promise<void>;
 }) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Modalities</CardTitle>
-        <CardDescription>
+    <Section>
+      <SectionHeader>
+        <SectionTitle>Modalities</SectionTitle>
+        <SectionDescription>
           Pick a provider and a model for each role. Any pairing can be reused across roles.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+        </SectionDescription>
+      </SectionHeader>
+      <SectionContent className="flex flex-col gap-3">
         {MODALITIES.map((m) => (
           <ModalityCard
             key={m.role}
@@ -937,14 +916,13 @@ function ModalitiesSection({
             label={m.label}
             blurb={m.blurb}
             Icon={m.Icon}
-            tint={m.tint}
             providers={providers}
             binding={modalities ? modalities[m.role] : null}
             reload={reload}
           />
         ))}
-      </CardContent>
-    </Card>
+      </SectionContent>
+    </Section>
   );
 }
 
@@ -953,7 +931,6 @@ function ModalityCard({
   label,
   blurb,
   Icon,
-  tint,
   providers,
   binding,
   reload,
@@ -962,7 +939,6 @@ function ModalityCard({
   label: string;
   blurb: string;
   Icon: typeof Bot;
-  tint: string;
   providers: ProviderInfo[];
   binding: { provider: string | null; model: string | null } | null;
   reload: () => Promise<void>;
@@ -1024,7 +1000,7 @@ function ModalityCard({
   return (
     <div className="rounded-lg border p-3">
       <div className="mb-3 flex items-start gap-3">
-        <div className={`mt-0.5 ${tint}`}>
+        <div className="mt-0.5 text-muted-foreground">
           <Icon className="size-5" />
         </div>
         <div className="min-w-0 flex-1">
@@ -1087,7 +1063,7 @@ function ModalityCard({
             className="text-[11px] text-muted-foreground underline-offset-2 hover:underline"
             onClick={() => void loadModels(providerName)}
           >
-            {models.length ? `${models.length} models — refresh` : "refresh models"}
+            {models.length ? `Refresh list (${models.length})` : "Refresh list"}
           </button>
         ) : null}
       </div>

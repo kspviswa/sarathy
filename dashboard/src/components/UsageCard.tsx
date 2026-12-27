@@ -1,8 +1,8 @@
-import { BarChart3, ChevronDown, Filter } from "lucide-react";
+import { Filter } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Section, SectionContent, SectionHeader, SectionTitle } from "@/components/ui/section";
 import {
   Select,
   SelectContent,
@@ -137,40 +137,38 @@ export function UsageCard() {
 
   if (loading) {
     return (
-      <Card data-testid="usage-card">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <BarChart3 className="size-4 text-primary animate-pulse" />
-            Token Usage
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
+      <Section data-testid="usage-card">
+        <SectionHeader>
+          <SectionTitle className="flex items-center gap-2">
+            Token usage
+          </SectionTitle>
+        </SectionHeader>
+        <SectionContent>
           <div className="space-y-3">
             <div className="h-4 bg-muted animate-pulse rounded w-1/4" />
             <div className="h-4 bg-muted animate-pulse rounded w-1/3" />
             <div className="h-4 bg-muted animate-pulse rounded w-1/5" />
             <div className="h-32 bg-muted animate-pulse rounded" />
           </div>
-        </CardContent>
-      </Card>
+        </SectionContent>
+      </Section>
     );
   }
 
   if (error || !summary?.available) {
     return (
-      <Card data-testid="usage-card">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <BarChart3 className="size-4 text-primary" />
-            Token Usage
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
+      <Section data-testid="usage-card">
+        <SectionHeader>
+          <SectionTitle className="flex items-center gap-2">
+            Token usage
+          </SectionTitle>
+        </SectionHeader>
+        <SectionContent>
           <p className="text-sm text-muted-foreground text-center py-4">
             No usage data yet.
           </p>
-        </CardContent>
-      </Card>
+        </SectionContent>
+      </Section>
     );
   }
 
@@ -194,13 +192,12 @@ export function UsageCard() {
   const sharedMax = Math.max(...promptSeries, ...cachedSeries, 1);
 
   return (
-    <Card data-testid="usage-card">
-      <CardHeader>
+    <Section data-testid="usage-card">
+      <SectionHeader>
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <CardTitle className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-            <BarChart3 className="size-4 text-primary" />
-            Token Usage
-          </CardTitle>
+          <SectionTitle className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+            Token usage
+          </SectionTitle>
           <div className="flex flex-wrap items-center gap-2 sm:justify-end">
             {modelOptions.length > 0 && (
               <Select value={model} onValueChange={setModel}>
@@ -210,7 +207,6 @@ export function UsageCard() {
                 >
                   <Filter className="size-4 opacity-50" />
                   <SelectValue placeholder="All models" />
-                  <ChevronDown className="size-4 opacity-50" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={ALL_MODELS}>All models</SelectItem>
@@ -231,7 +227,6 @@ export function UsageCard() {
                 aria-label="Time window"
               >
                 <SelectValue placeholder="Window">{selectedLabel}</SelectValue>
-                <ChevronDown className="size-4 opacity-50" />
               </SelectTrigger>
               <SelectContent>
                 {windowOptions.map((option) => (
@@ -249,8 +244,8 @@ export function UsageCard() {
             ? ` · ${TruncateModelId(model, 40)}`
             : " · all models"}
         </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
+      </SectionHeader>
+      <SectionContent className="space-y-4">
         {/* Headline stats */}
         {/* Three headline numbers in a third of a 390px card: at `text-2xl` in a
             `p-3` cell a value like "469.8M" is wider than its own box (measured
@@ -261,19 +256,19 @@ export function UsageCard() {
             <div className="text-xl font-bold tabular-nums text-foreground sm:text-2xl">
               {formatNumber(totals.total_tokens)}
             </div>
-            <div className="text-xs text-muted-foreground">Total Tokens</div>
+            <div className="text-xs text-muted-foreground">Total tokens</div>
           </div>
           <div className="min-w-0 rounded-lg bg-muted/50 p-2 sm:p-3">
-            <div className="text-xl font-bold tabular-nums text-primary sm:text-2xl">
+            <div className="text-xl font-bold tabular-nums text-foreground sm:text-2xl">
               {formatNumber(totals.cached_tokens)}
             </div>
-            <div className="text-xs text-muted-foreground">Cached Tokens</div>
+            <div className="text-xs text-muted-foreground">Cached tokens</div>
           </div>
           <div className="min-w-0 rounded-lg bg-muted/50 p-2 sm:p-3">
-            <div className="text-xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400 sm:text-2xl">
+            <div className="text-xl font-bold tabular-nums text-foreground sm:text-2xl">
               {totals.cache_hit_pct.toFixed(1)}%
             </div>
-            <div className="text-xs text-muted-foreground">Cache Hit %</div>
+            <div className="text-xs text-muted-foreground">Read from cache</div>
           </div>
         </div>
 
@@ -282,9 +277,9 @@ export function UsageCard() {
         {/* Time-series chart */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-medium">Token Usage Over Time</span>
+            <span className="text-sm font-medium">Tokens over time</span>
             <span className="text-xs text-muted-foreground">
-              {timeseries.length} bucket{timeseries.length !== 1 ? "s" : ""}
+              {timeseries.length} points
             </span>
           </div>
           <div className="relative h-40 w-full">
@@ -324,9 +319,9 @@ export function UsageCard() {
         {by_model.length > 0 && (
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-medium">Per Model</span>
+              <span className="text-sm font-medium">By model</span>
               <span className="text-xs text-muted-foreground">
-                {by_model.length} model(s)
+                {by_model.length} {by_model.length === 1 ? "model" : "models"}
               </span>
             </div>
             <div className="space-y-1 max-h-60 overflow-y-auto">
@@ -376,7 +371,7 @@ export function UsageCard() {
             </div>
           </div>
         )}
-      </CardContent>
-    </Card>
+      </SectionContent>
+    </Section>
   );
 }

@@ -35,6 +35,60 @@ export interface DevicesResponse {
   devices: DeviceInfo[];
 }
 
+/** What a machine says about itself (Settings, Clients). */
+export interface ClientPlatform {
+  id: string;
+  name: string;
+  platform: string;
+  arch: string;
+  version: string;
+}
+
+/** A machine asking to connect. Nothing runs on it until a person accepts. */
+export interface PendingClient extends ClientPlatform {
+  /** The machine shows the same code; the person compares the two. */
+  code: string;
+  /** This ID was known before under a different key. */
+  keyChanged: boolean;
+  askedAt: number;
+  connected: boolean;
+}
+
+export interface ClientTool {
+  name: string;
+  title: string;
+  /** The machine's owner approves every use, on that machine. */
+  asks: boolean;
+  workspaces: string[];
+}
+
+export interface ClientInfo extends ClientPlatform {
+  status: "accepted" | "rejected" | "revoked";
+  code: string;
+  online: boolean;
+  addedAt: number;
+  lastSeen: number;
+  tools: ClientTool[];
+}
+
+export interface ClientWork {
+  id: string;
+  node: string;
+  tool: string;
+  workspace: string;
+  state: string;
+  code: string | null;
+  startedAt: number;
+  finishedAt: number | null;
+}
+
+export interface ClientsResponse {
+  enabled: boolean;
+  pending: PendingClient[];
+  clients: ClientInfo[];
+  work: ClientWork[];
+}
+
 export interface SessionInfo {
   key: string;
   /** Archive file name (job 132 §C). Present only for ARCHIVED sessions — the

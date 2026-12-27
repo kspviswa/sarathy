@@ -7,7 +7,6 @@ import { SessionCalendar } from "@/components/SessionCalendar";
 import { SessionsPanel } from "@/components/SessionsPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { api } from "@/lib/api";
 import { channelIcon } from "@/lib/channelIcons";
@@ -183,8 +182,8 @@ function ChatsBrowser({
   }
 
   return (
-    <div className="grid h-full gap-3 lg:grid-cols-[minmax(0,340px)_1fr]">
-      <Card className="min-h-0 overflow-hidden">
+    <div className="grid h-full lg:grid-cols-[minmax(0,340px)_1fr]">
+      <div className="min-h-0 overflow-hidden border-b lg:border-b-0 lg:border-r">
         <ScrollArea className="h-full">
           <div className="p-3">
             {loadingList ? (
@@ -194,7 +193,7 @@ function ChatsBrowser({
               </div>
             ) : sessions.length === 0 ? (
               <p className="p-3 text-sm text-muted-foreground" data-testid="sessions-empty">
-                No archived sessions yet
+                No past chats yet. When you start a new chat, the old one is kept here.
               </p>
             ) : !selectedDay ? (
               <SessionCalendar
@@ -267,7 +266,7 @@ function ChatsBrowser({
                           className={cn(
                             "flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm transition-colors",
                             active === id
-                              ? "bg-primary text-primary-foreground"
+                              ? "bg-secondary text-secondary-foreground"
                               : "hover:bg-accent hover:text-accent-foreground",
                           )}
                         >
@@ -297,9 +296,9 @@ function ChatsBrowser({
             )}
           </div>
         </ScrollArea>
-      </Card>
+      </div>
 
-      <Card className="min-h-0 overflow-hidden" data-testid="session-transcript">
+      <div className="min-h-0 overflow-hidden" data-testid="session-transcript">
         <ScrollArea className="h-full">
           <div className="flex flex-col items-start gap-4 p-4">
             {loadingDetail ? (
@@ -309,7 +308,7 @@ function ChatsBrowser({
               </div>
             ) : !detail ? (
               <p className="p-3 text-sm text-muted-foreground">
-                Select an archived session to view the transcript
+                {sessions.length > 0 ? "Pick a day, then a chat, to read it here." : null}
               </p>
             ) : (
               <>
@@ -387,7 +386,7 @@ function ChatsBrowser({
             )}
           </div>
         </ScrollArea>
-      </Card>
+      </div>
     </div>
   );
 }

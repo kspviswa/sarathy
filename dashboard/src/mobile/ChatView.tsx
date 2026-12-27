@@ -44,6 +44,7 @@ import { SessionDriftBanner } from "@/components/SessionDriftBanner";
 import { useChatScroll } from "@/lib/useChatScroll";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { AutomaticTurn } from "@/components/AutomaticTurn";
 import { LiveStatus } from "@/components/LiveStatus";
 import { SlashAutocomplete } from "@/components/CommandPalette";
 import { SlashUsageCard, useSlashUsage } from "@/components/SlashUsageCard";
@@ -54,6 +55,7 @@ import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { hasMermaidBlock, MermaidDiagram } from "@/lib/diagram";
 import { splitFencedBlocks } from "@/lib/fencedBlocks";
+import { automaticTurn } from "@/lib/automaticTurn";
 import { cleanRenderedContent, extractMediaPaths } from "@/lib/messageText";
 import { MD_COMPONENTS, SAFE_REHYPE_PLUGINS } from "@/lib/markdown";
 import { codeComponents } from "@/lib/markdownCode";
@@ -879,6 +881,9 @@ function MobileMessage({
       (message.toolHints?.length || 0) > 0 ||
       (message.thinkingContent?.length || 0) > 0 ||
       live);
+
+  const automatic = automaticTurn(message.role, message.content);
+  if (automatic) return <AutomaticTurn turn={automatic} />;
 
   return (
     <div

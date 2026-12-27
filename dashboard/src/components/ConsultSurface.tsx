@@ -128,7 +128,7 @@ export function ConsultSurface({
     </div>
   ) : groups.length === 0 ? (
     <div data-testid="consult-empty" className="px-4 py-8 text-sm text-muted-foreground">
-      Consult threads appear when Sarathy delegates research for a case.
+      No consults yet.
     </div>
   ) : (
     <div data-testid="consult-thread-list" className="flex flex-col gap-3 p-2">
@@ -213,7 +213,7 @@ export function ConsultSurface({
   ) : (
     <div data-testid="consult-thread-placeholder" className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
       {groups.length === 0
-        ? "Consult threads appear when Sarathy delegates research for a case."
+        ? "Start a consult to have a specialist research a question. Its thread opens here."
         : "Select a case to read its thread."}
     </div>
   );

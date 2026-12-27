@@ -37,7 +37,7 @@ function SourceTable({ sources }: { sources: ConsultSource[] }) {
   return (
     <table className="w-full border-collapse text-left text-sm" data-testid="consult-artifacts-sources">
       <thead>
-        <tr className="border-b text-xs uppercase tracking-wide text-muted-foreground">
+        <tr className="border-b text-xs text-muted-foreground">
           <th className="py-2 pr-2">Title</th>
           <th className="py-2 pr-2">Authority</th>
           <th className="py-2">URL</th>

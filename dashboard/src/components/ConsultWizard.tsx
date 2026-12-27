@@ -175,17 +175,17 @@ export function ConsultWizard({
           {step === 3 ? (
             <div data-testid="consult-wizard-step-review" className="flex flex-col gap-3 text-sm">
               <div>
-                <span className="text-xs uppercase tracking-wide text-muted-foreground">Persona</span>
+                <span className="text-xs text-muted-foreground">Persona</span>
                 <p>{persona?.name || "—"}</p>
               </div>
               <div>
-                <span className="text-xs uppercase tracking-wide text-muted-foreground">Question</span>
+                <span className="text-xs text-muted-foreground">Question</span>
                 <p data-testid="consult-wizard-review-question" className="whitespace-pre-wrap break-words">
                   {question}
                 </p>
               </div>
               <div>
-                <span className="text-xs uppercase tracking-wide text-muted-foreground">Jurisdictions</span>
+                <span className="text-xs text-muted-foreground">Jurisdictions</span>
                 <p>{jurisdictions || "—"}</p>
               </div>
             </div>

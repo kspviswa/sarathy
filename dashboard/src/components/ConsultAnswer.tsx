@@ -223,7 +223,7 @@ export function ConsultAnswer({
         {/* ------------------------------------------------------- sources */}
         {askSources.length > 0 && (
           <div className="flex flex-col gap-2" data-testid="consult-sources">
-            <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+            <h3 className="text-sm font-semibold text-muted-foreground">
               Sources ({askSources.length})
             </h3>
             <AskSources sources={askSources} />

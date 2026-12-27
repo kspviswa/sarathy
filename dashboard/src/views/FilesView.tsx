@@ -214,9 +214,9 @@ function TreeNode({
       >
         {isDir ? (
           isOpen ? (
-            <FolderOpen className="size-4 shrink-0 text-primary" />
+            <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
           ) : (
-            <Folder className="size-4 shrink-0 text-primary" />
+            <Folder className="size-4 shrink-0 text-muted-foreground" />
           )
         ) : (
           <FileText className="size-4 shrink-0 text-muted-foreground" />

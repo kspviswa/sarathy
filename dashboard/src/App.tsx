@@ -535,7 +535,7 @@ function AppInner() {
                  users who ask for reduced motion. */
               className={cn(
                 "relative w-full justify-start transition-[background-color,color,transform] duration-200 ease-out motion-reduce:transition-none",
-                section === id && "scale-[0.99]",
+                section !== id && "text-muted-foreground",
               )}
             >
               <span
@@ -602,16 +602,16 @@ function AppInner() {
             variant="ghost"
             size="sm"
             onClick={() => setPaletteOpen(true)}
-            className="hidden shrink-0 text-muted-foreground sm:inline-flex"
+            className="shrink-0 text-muted-foreground md:hidden"
             aria-label="Search commands"
             title="Search commands (⌘K)"
           >
             <Search className="size-3.5" />
-            <span className="hidden text-xs lg:inline">Search commands…</span>
-            <kbd className="ml-2 hidden rounded border border-border px-1 text-[10px] lg:inline">⌘K</kbd>
           </Button>
 
-          <div className="min-w-0 flex-1" />
+          <h1 className="min-w-0 flex-1 truncate px-1 text-base font-semibold">
+            {SECTIONS.find((s) => s.id === section)?.label}
+          </h1>
 
           <PresenceIndicator state={reaction} />
           <NotificationControls

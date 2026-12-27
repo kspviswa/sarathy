@@ -228,7 +228,7 @@ export function VoiceSession({ variant, onNavPhaseChange }: VoiceSessionProps) {
               Voice
             </h1>
             <p className="mt-1 max-w-sm text-base text-muted-foreground">
-              Speak freely — Sarathy answers aloud as the reply streams.
+              Speak, and Sarathy answers out loud.
             </p>
           </div>
           {activateControl}

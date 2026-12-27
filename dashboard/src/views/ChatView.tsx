@@ -36,12 +36,14 @@ import {
   DEFAULT_SUGGESTIONS,
   type Suggestion,
 } from "@/components/GreetingState";
+import { AutomaticTurn } from "@/components/AutomaticTurn";
 import { LiveStatus } from "@/components/LiveStatus";
 import { MarkdownBubble } from "@/components/MarkdownBubble";
 import { MessageActions } from "@/components/MessageActions";
 import { PresenceIndicator } from "@/components/Presence";
 import { hasMermaidBlock, MermaidDiagram } from "@/lib/diagram";
 import { splitFencedBlocks } from "@/lib/fencedBlocks";
+import { automaticTurn } from "@/lib/automaticTurn";
 import { cleanRenderedContent, extractMediaPaths } from "@/lib/messageText";
 import { MD_COMPONENTS, SAFE_REHYPE_PLUGINS } from "@/lib/markdown";
 import { codeComponents } from "@/lib/markdownCode";
@@ -1191,6 +1193,9 @@ function MessageRow({
       ),
     [segments, live, displayMedia.length, message.quotes?.length],
   );
+
+  const automatic = automaticTurn(message.role, message.content);
+  if (automatic) return <AutomaticTurn turn={automatic} />;
 
   return (
     <div

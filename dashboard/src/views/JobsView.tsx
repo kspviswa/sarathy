@@ -1,7 +1,8 @@
-import { Briefcase, FileText, X } from "lucide-react";
+import { ChevronLeft, FileText } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { JobList, JobStatus, jobStatusLabel } from "@/components/JobStatus";
 import { MarkdownBubble } from "@/components/MarkdownBubble";
 import { api } from "@/lib/api";
 import type { Job, JobDetailResponse, JobEvent } from "@/lib/types";
@@ -10,18 +11,6 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
-
-const STATUS_COLORS: Record<string, string> = {
-  running: "bg-blue-100 text-blue-800 border-blue-200",
-  needs_input: "bg-amber-100 text-amber-800 border-amber-200",
-  verified: "bg-green-100 text-green-800 border-green-200",
-  completed: "bg-green-100 text-green-800 border-green-200",
-  failed: "bg-red-100 text-red-800 border-red-200",
-  cancelled: "bg-gray-100 text-gray-800 border-gray-200",
-  planned: "bg-gray-100 text-gray-800 border-gray-200",
-  superseded: "bg-gray-100 text-gray-800 border-gray-200",
-  paused: "bg-gray-100 text-gray-800 border-gray-200",
-};
 
 const STATUS_ORDER = [
   "running",
@@ -37,9 +26,9 @@ const STATUS_ORDER = [
 
 const LEVEL_COLORS: Record<string, string> = {
   info: "text-muted-foreground",
-  warn: "text-amber-600",
-  error: "text-red-600",
-  action: "text-blue-600",
+  warn: "text-warning",
+  error: "text-destructive",
+  action: "text-info",
 };
 
 function formatDate(ts: string): string {
@@ -149,15 +138,6 @@ export function JobsView() {
     return jobs.filter(j => j.status === filter);
   }, [jobs, filter]);
 
-  const statusBadge = (status: string) => (
-    <Badge
-      variant="outline"
-      className={cn("text-xs font-medium whitespace-nowrap", STATUS_COLORS[status] || "bg-gray-100 text-gray-800 border-gray-200")}
-    >
-      {status.replace("_", " ")}
-    </Badge>
-  );
-
   const levelBadge = (level: string) => (
     <Badge variant="outline" className={cn("text-xs", LEVEL_COLORS[level] || "text-muted-foreground")}>
       {level}
@@ -169,8 +149,8 @@ export function JobsView() {
       <div className="flex h-full flex-col">
         <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
           <Button variant="ghost" size="sm" onClick={closeDetail} className="gap-1">
-            <X className="size-4" />
-            Back
+            <ChevronLeft className="size-4" />
+            Jobs
           </Button>
           <span className="text-sm font-medium">Job #{selectedJob.job.id}</span>
         </div>
@@ -182,7 +162,7 @@ export function JobsView() {
                   <div>
                     <h2 className="text-lg font-semibold">{selectedJob.job.title}</h2>
                     <div className="flex items-center gap-2 mt-1">
-                      {statusBadge(selectedJob.job.status)}
+                      <JobStatus job={selectedJob.job} />
                       <span className="text-xs text-muted-foreground">{selectedJob.job.kind}</span>
                     </div>
                   </div>
@@ -220,7 +200,7 @@ export function JobsView() {
 
             <Card>
               <div className="p-4">
-                <h3 className="font-medium mb-3">Event Timeline</h3>
+                <h3 className="font-medium mb-3">Events</h3>
                 {selectedJob.events.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No events</p>
                 ) : (
@@ -290,70 +270,45 @@ export function JobsView() {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="border-b px-4 py-3">
-        <div className="flex items-center justify-between">
-          <h1 className="text-base font-semibold">Jobs</h1>
-        </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button
-            variant={filter === "all" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setFilter("all")}
-          >
-            All
-            <span className="ml-1.5 text-xs opacity-80">{jobs.length}</span>
-          </Button>
-          {STATUS_ORDER.filter(s => statusCounts[s]).map(status => (
+      {jobs.length > 0 ? (
+        <div className="flex flex-wrap gap-1 border-b px-4 py-2" role="group" aria-label="Show jobs">
+          {["all", ...STATUS_ORDER.filter((s) => statusCounts[s])].map((status) => (
             <Button
               key={status}
-              variant={filter === status ? "default" : "outline"}
+              variant={filter === status ? "secondary" : "ghost"}
               size="sm"
+              aria-pressed={filter === status}
+              className={cn(filter !== status && "text-muted-foreground")}
               onClick={() => setFilter(filter === status ? "all" : status)}
-              className={cn(filter !== status && STATUS_COLORS[status])}
             >
-              {status.replace("_", " ")}
-              <span className="ml-1.5 text-xs opacity-80">{statusCounts[status]}</span>
+              {status === "all" ? "All" : jobStatusLabel(status)}
+              <span className="tabular-nums opacity-70">
+                {status === "all" ? jobs.length : statusCounts[status]}
+              </span>
             </Button>
           ))}
         </div>
-      </div>
-      <div className="flex-1 overflow-y-auto p-4">
+      ) : null}
+      <div className="flex-1 overflow-y-auto">
         {loading ? (
-          <div className="flex items-center justify-center h-full">
+          <div className="flex h-full items-center justify-center">
             <span className="text-sm text-muted-foreground">Loading jobs…</span>
           </div>
         ) : filteredJobs.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-center">
-            <Briefcase className="size-12 text-muted-foreground/50 mb-3" />
-            <p className="text-muted-foreground">
-              {jobs.length === 0 ? "No jobs yet" : "No jobs in this state"}
-            </p>
+          <div className="flex h-full flex-col items-center justify-center p-6 text-center">
+            {jobs.length === 0 ? (
+              <>
+                <p className="text-sm font-medium">No jobs yet</p>
+                <p className="mt-1 max-w-xs text-sm text-muted-foreground">
+                  Ask Sarathy in chat to do something longer, and you can follow it here.
+                </p>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">No jobs in this state</p>
+            )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {filteredJobs.map(job => (
-              <Card
-                key={job.id}
-                onClick={() => openJob(job.id)}
-                className="cursor-pointer p-4 transition-shadow hover:shadow-md"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="font-mono text-sm font-semibold">#{job.id}</span>
-                  {statusBadge(job.status)}
-                </div>
-                <h3 className="mt-2 text-sm font-medium leading-snug line-clamp-2 min-h-[2.5rem]">
-                  {job.title}
-                </h3>
-                <p className="mt-1 text-xs text-muted-foreground line-clamp-1">
-                  {job.last_event?.message || "No events yet"}
-                </p>
-                <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                  <span className="font-mono truncate">{job.kind}</span>
-                  <span className="whitespace-nowrap">{formatRelativeTime(job.updated_at)}</span>
-                </div>
-              </Card>
-            ))}
-          </div>
+          <JobList jobs={filteredJobs} onOpen={(id) => void openJob(id)} />
         )}
       </div>
     </div>

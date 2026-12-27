@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("@/lib/api", () => ({
   api: {
@@ -126,7 +126,7 @@ describe("Mobile attach — the device picker actually opens", () => {
     // The sheet is gone...
     expect(screen.queryByTestId("mobile-attach-sheet")).not.toBeInTheDocument();
     // ...and the input was clicked.
-    expect(click).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
   });
 
   it("the click lands AFTER the sheet is closed, not during it", async () => {
@@ -150,7 +150,7 @@ describe("Mobile attach — the device picker actually opens", () => {
       await Promise.resolve();
     });
 
-    expect(click).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
     expect(sheetOpenAtClick).toBe(false);
   });
 

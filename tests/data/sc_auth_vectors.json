@@ -1,0 +1,27 @@
+{
+  "note": "Test keys only. All binary values are unpadded base64url. See docs/PROTOCOL.md section 3.",
+  "node": "build-mac",
+  "node_seed": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+  "node_public_key": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+  "gateway_seed": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+  "gateway_public_key": "gTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q",
+  "node_nonce": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU",
+  "gateway_nonce": "BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY",
+  "gateway_transcript": "sarathy-sc/2\nlogin\ngateway\nbuild-mac\niojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w\ngTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q\nBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU\nBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY",
+  "gateway_signature": "VTVsegfZVnc8vskTUPP-cydTFVHxqGpRRofGwv0atkt5AWLVSPt0zYnUa11jVbP0mpts4jw6ZVFqywJ68usLCg",
+  "node_transcript": "sarathy-sc/2\nlogin\nnode\nbuild-mac\niojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w\ngTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q\nBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU\nBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY",
+  "node_signature": "4FVWg8BPD_IjDU8IlmRoRj10Y2LT-Dvr4JGve0Hg_CiArRepgjToZgFmX5hj0-dHLivlJEVdOTLahBQCYZycBw",
+  "pair_code": "D1SV-6TRR-XNGY-J9Y2-PQ3Q",
+  "new_node_public_key": "7UkoxijRwsbq6QM4kFmVYSlZJzpcY_k2NsFGFKyHN9E",
+  "node_rotation_statement": "sarathy-sc/2\nrotate\nnode\nbuild-mac\niojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w\n7UkoxijRwsbq6QM4kFmVYSlZJzpcY_k2NsFGFKyHN9E",
+  "node_rotation_signature": "YG1bkmaODNgyIXRUmnx7gPMkBQi0W3MWsoBUMVXrRAzECzqwRfIff4XEd8z9OHsnhj7X0sYxUEQx_zgEY0CSCw",
+  "new_gateway_public_key": "ypOsFwUYcHHWe4PH_w7-gQjo7EUwV113JoeTM9vavnw",
+  "gateway_rotation_statement": "sarathy-sc/2\nrotate\ngateway\n\ngTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q\nypOsFwUYcHHWe4PH_w7-gQjo7EUwV113JoeTM9vavnw",
+  "gateway_rotation_signature": "msrrePzoz1YbB70sTU_1bFN1mITKXOwCpHhiYiZWoGtY-roCzuaSvSb_lOYTfc7e3pFFktARWNuWgkZt2EJlBw",
+  "invalid_public_keys": [
+    "",
+    "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=",
+    "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1",
+    "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1x"
+  ]
+}

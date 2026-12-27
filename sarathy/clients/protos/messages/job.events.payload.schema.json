@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sarathy.local/schemas/messages/job.events.payload.schema.json",
+  "title": "job.events",
+  "description": "Live output. Best effort: seq shows gaps.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "job_id",
+    "seq",
+    "kind",
+    "data"
+  ],
+  "properties": {
+    "job_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "kind": {
+      "enum": [
+        "stdout",
+        "stderr",
+        "log"
+      ]
+    },
+    "data": {
+      "type": "string"
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sarathy.local/schemas/envelope.schema.json",
+  "title": "SC Protocol Envelope",
+  "description": "Every frame is one of these (docs/PROTOCOL.md section 2).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "type",
+    "id",
+    "node",
+    "ts",
+    "payload"
+  ],
+  "properties": {
+    "v": {
+      "const": 2
+    },
+    "type": {
+      "type": "string",
+      "pattern": "^[a-z]+\\.?[a-z]*$",
+      "maxLength": 100
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Message id. A reply uses re:<id of the request>."
+    },
+    "node": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "description": "The node this connection belongs to, in both directions."
+    },
+    "ts": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object"
+    }
+  }
+}

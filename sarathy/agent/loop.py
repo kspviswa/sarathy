@@ -37,6 +37,7 @@ from sarathy.session.manager import Session, SessionManager
 from sarathy.utils.tokens import estimate_messages_tokens, estimate_tokens
 
 if TYPE_CHECKING:
+    from sarathy.clients import ClientHub
     from sarathy.config.schema import ChannelsConfig, ExecToolConfig, WebSearchConfig
     from sarathy.cron.service import CronService
 
@@ -479,6 +480,26 @@ class AgentLoop:
         self.tools.register(KBTool())
         self.tools.register(SkillManageTool(workspace=self.workspace))
 
+    def attach_clients(self, hub: "ClientHub") -> None:
+        """Offer the client tools while at least one client is accepted.
+
+        With none accepted they would only take up context, which small local models
+        have little of.
+        """
+        from sarathy.agent.tools.nodes import NodeCallTool, NodeJobTool, NodesTool
+
+        tools = (NodesTool(hub), NodeCallTool(hub), NodeJobTool(hub))
+
+        def sync() -> None:
+            for tool in tools:
+                if hub.accepted():
+                    self.tools.register(tool)
+                else:
+                    self.tools.unregister(tool.name)
+
+        hub.on_clients_changed = sync
+        sync()
+
     async def _connect_mcp(self) -> None:
         """Connect to configured MCP servers (one-time, lazy).
 
@@ -540,6 +561,9 @@ class AgentLoop:
         if cron_tool := self.tools.get("cron"):
             if isinstance(cron_tool, CronTool):
                 cron_tool.set_context(channel, chat_id)
+
+        if node_tool := self.tools.get("node_call"):
+            node_tool.set_context(channel, chat_id)
 
     @staticmethod
     def _strip_think(text: str | None) -> str | None:

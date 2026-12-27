@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -955,6 +956,8 @@ class DashboardChannel(BaseChannel):
         self._ask_store: AskStore | None = None
         self._voice = VoiceCoordinator(self)
         self._extra_mounts: list = []
+        # Set by the channel manager when clients are enabled.
+        self.clients = None
         self._load_outbox()
 
     def add_mount(self, mount) -> None:
@@ -1663,6 +1666,12 @@ class DashboardChannel(BaseChannel):
         app.router.add_get("/api/devices", self._api_devices_list)
         app.router.add_delete("/api/devices/{id}", self._api_devices_remove)
 
+        # Clients: other machines that offer tools. Behind the auth middleware, so
+        # only a signed-in device can accept one.
+        app.router.add_get("/api/clients", self._api_clients)
+        app.router.add_post("/api/clients/{id}/{action:accept|reject|revoke}", self._api_client_decide)
+        app.router.add_delete("/api/clients/{id}", self._api_client_forget)
+
         app.router.add_get("/ws", self._ws_handler)
         app.router.add_get("/ws/voice", self._ws_voice_handler)
         app.router.add_get("/api/voice/model/{name}", self._api_voice_model)
@@ -1907,6 +1916,53 @@ class DashboardChannel(BaseChannel):
         self._notify_cursor.pop(device_id, None)
         self._persist_outbox()
         return web.json_response({"ok": True, "removed": device_id})
+
+    # --------------------------------------------------------------- clients
+
+    async def _api_clients(self, request: web.Request) -> web.Response:
+        if self.clients is None:
+            return web.json_response(
+                {"enabled": False, "pending": [], "clients": [], "work": []}
+            )
+        return web.json_response({"enabled": True, **self.clients.overview()})
+
+    async def _api_client_decide(self, request: web.Request) -> web.Response:
+        node, action = request.match_info["id"], request.match_info["action"]
+        try:
+            data = await request.json()
+        except ValueError:
+            data = {}
+        # The code the person had on screen. It pins the decision to one key, in case
+        # another request under the same name arrived meanwhile.
+        code = str(data.get("code", "")) if isinstance(data, dict) else ""
+        return await self._client_change(
+            {
+                "accept": lambda hub: hub.accept(node, code),
+                "reject": lambda hub: hub.reject(node, code),
+                "revoke": lambda hub: hub.revoke(node),
+            }[action],
+            f"{action} {node}",
+        )
+
+    async def _api_client_forget(self, request: web.Request) -> web.Response:
+        node = request.match_info["id"]
+
+        async def forget(hub) -> None:
+            hub.forget(node)
+
+        return await self._client_change(forget, f"forget {node}")
+
+    async def _client_change(self, change: Callable, label: str) -> web.Response:
+        from sarathy.clients import ClientError
+
+        if self.clients is None:
+            return web.json_response({"error": "clients are turned off"}, status=404)
+        try:
+            await change(self.clients)
+        except ClientError as e:
+            return web.json_response({"error": str(e)}, status=409)
+        logger.info("Client decision from the dashboard: {}", label)
+        return web.json_response({"ok": True})
 
     # ------------------------------------------------------------------ chat api
 
@@ -4129,7 +4185,8 @@ class DashboardChannel(BaseChannel):
         for name, field in ChannelsConfig.model_fields.items():
             # send_progress / send_tool_hints are behavior flags, not channels.
             # Walk the model's fields so a new channel appears here automatically.
-            if field.annotation is bool:
+            # Clients are machines, not a place to chat; they have their own screen.
+            if field.annotation is bool or name == "clients":
                 continue
             try:
                 ch = getattr(channels_cfg, name, None)
@@ -4142,7 +4199,9 @@ class DashboardChannel(BaseChannel):
         return web.json_response(
             {
                 "version": __version__,
-                "gateway": get_gateway_status(),
+                # This answer comes from inside the gateway process, so it is running,
+                # also when it was started in the foreground and wrote no PID file.
+                "gateway": {**get_gateway_status(), "running": True, "pid": os.getpid()},
                 "model": cfg.agents.defaults.model,
                 "provider": provider,
                 "workspace": str(cfg.workspace_path),

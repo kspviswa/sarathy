@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sarathy.local/schemas/messages/tool.call.payload.schema.json",
+  "title": "tool.call",
+  "description": "Run a kind=tool capability. Answered by tool.result.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "call_id",
+    "capability",
+    "arguments"
+  ],
+  "properties": {
+    "call_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "capability": {
+      "type": "string",
+      "minLength": 1
+    },
+    "workspace": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Workspace name from the capability document. Never a path. Omitted for tools that take none."
+    },
+    "arguments": {
+      "type": "object"
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

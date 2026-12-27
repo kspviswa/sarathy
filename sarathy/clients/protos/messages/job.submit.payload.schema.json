@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sarathy.local/schemas/messages/job.submit.payload.schema.json",
+  "title": "job.submit",
+  "description": "Run a kind=job capability. Answered by job.status. Resending a job_id never starts a second run.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "job_id",
+    "capability",
+    "arguments"
+  ],
+  "properties": {
+    "job_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "capability": {
+      "type": "string",
+      "minLength": 1
+    },
+    "workspace": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Workspace name from the capability document. Never a path. Omitted for tools that take none."
+    },
+    "arguments": {
+      "type": "object"
+    }
+  }
+}

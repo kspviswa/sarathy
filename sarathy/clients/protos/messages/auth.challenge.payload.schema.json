@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sarathy.local/schemas/messages/auth.challenge.payload.schema.json",
+  "title": "auth.challenge",
+  "description": "Gateway proves its identity first.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "public_key",
+    "nonce",
+    "signature"
+  ],
+  "properties": {
+    "public_key": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "description": "Gateway Ed25519 public key."
+    },
+    "nonce": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "description": "32 fresh random bytes."
+    },
+    "signature": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{86}$",
+      "description": "By the gateway key, over the login transcript with role gateway."
+    },
+    "rotated_from": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "signature"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "description": "The previous Ed25519 public key."
+        },
+        "signature": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$",
+          "description": "By the previous key, over the rotation statement (PROTOCOL.md 3.4)."
+        }
+      },
+      "description": "Present only after a key change: proves the previous key approved this one."
+    }
+  }
+}

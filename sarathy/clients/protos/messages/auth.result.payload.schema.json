@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sarathy.local/schemas/messages/auth.result.payload.schema.json",
+  "title": "auth.result",
+  "description": "Outcome of the login. Also sent later, on the same connection, when it changes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status"
+  ],
+  "properties": {
+    "status": {
+      "enum": [
+        "accepted",
+        "pending",
+        "rejected",
+        "revoked"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 500
+    }
+  }
+}

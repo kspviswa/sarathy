@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sarathy.local/schemas/messages/tool.result.payload.schema.json",
+  "title": "tool.result",
+  "description": "Answer to tool.call. needs_approval is interim; a final result with the same call_id follows.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "call_id",
+    "ok"
+  ],
+  "properties": {
+    "call_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "data": {},
+    "error": {
+      "type": "string"
+    },
+    "code": {
+      "enum": [
+        "needs_approval",
+        "denied",
+        "expired",
+        "not_found",
+        "disabled",
+        "scope_violation",
+        "invalid_arguments",
+        "busy",
+        "internal"
+      ]
+    }
+  }
+}

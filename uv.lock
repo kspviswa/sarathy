@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 2
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.14'",
@@ -2736,10 +2736,12 @@ dependencies = [
     { name = "aiohttp" },
     { name = "cactus-compute" },
     { name = "croniter" },
+    { name = "cryptography" },
     { name = "faster-whisper" },
     { name = "firecrawl" },
     { name = "httpx" },
     { name = "json-repair" },
+    { name = "jsonschema" },
     { name = "litellm" },
     { name = "loguru" },
     { name = "markdown" },
@@ -2776,10 +2778,12 @@ requires-dist = [
     { name = "aiohttp", specifier = ">=3.9.0,<4.0.0" },
     { name = "cactus-compute", specifier = ">=4.1.0,<5.0.0" },
     { name = "croniter", specifier = ">=6.0.0,<7.0.0" },
+    { name = "cryptography", specifier = ">=42.0.0" },
     { name = "faster-whisper", specifier = ">=1.2.0,<2.0.0" },
     { name = "firecrawl", specifier = ">=2.0.0,<3.0.0" },
     { name = "httpx", specifier = ">=0.28.0,<1.0.0" },
     { name = "json-repair", specifier = ">=0.57.0,<1.0.0" },
+    { name = "jsonschema", specifier = ">=4.20.0,<5.0.0" },
     { name = "litellm", specifier = "==1.102.0" },
     { name = "loguru", specifier = ">=0.7.3,<1.0.0" },
     { name = "markdown", specifier = ">=3.7.0,<4.0.0" },

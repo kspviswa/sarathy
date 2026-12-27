@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sarathy.local/schemas/capability.schema.json",
+  "title": "SC Capability",
+  "description": "One tool a node offers (docs/PROTOCOL.md section 4).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "version",
+    "kind",
+    "risk",
+    "input",
+    "output"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9_]*)+$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "kind": {
+      "enum": [
+        "tool",
+        "job"
+      ],
+      "description": "tool: use tool.call. job: use job.submit."
+    },
+    "risk": {
+      "enum": [
+        "auto",
+        "ask"
+      ],
+      "description": "auto runs at once. ask waits for the node's owner unless they already allowed it."
+    },
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "input": {
+      "type": "object",
+      "description": "JSON Schema for arguments."
+    },
+    "output": {
+      "type": "object",
+      "description": "JSON Schema for tool.result data or job.status output."
+    },
+    "workspaces": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "description": "Allowed workspace names. Present only when the tool needs one, which makes workspace mandatory in the call."
+    },
+    "provider": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "description": "The software behind the tool, as found on the node."
+    }
+  }
+}

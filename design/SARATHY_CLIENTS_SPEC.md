@@ -1,5 +1,7 @@
 # Sarathy Clients (SC) — Architecture & Implementation Spec
 
+> **Superseded.** What was built follows `docs/PROTOCOL.md` in the sarathyos repo. This is kept as the original vision.
+
 **Status:** Draft v1.0 — 2026-09-22
 **Author:** Sarathy (with Viswa)
 **Scope:** Distributed node fleet (SCs), gateway extensions, job workload management, dashboard visibility.

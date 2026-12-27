@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sarathy.local/schemas/messages/job.status.payload.schema.json",
+  "title": "job.status",
+  "description": "Job state. The terminal one carries the output.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "job_id",
+    "state"
+  ],
+  "properties": {
+    "job_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "state": {
+      "enum": [
+        "submitted",
+        "input-required",
+        "running",
+        "completed",
+        "failed",
+        "canceled"
+      ]
+    },
+    "message": {
+      "type": "string"
+    },
+    "code": {
+      "enum": [
+        "needs_approval",
+        "denied",
+        "expired",
+        "not_found",
+        "disabled",
+        "scope_violation",
+        "invalid_arguments",
+        "busy",
+        "internal"
+      ]
+    },
+    "output": {
+      "type": "object",
+      "description": "Matches the capability's output schema."
+    }
+  }
+}

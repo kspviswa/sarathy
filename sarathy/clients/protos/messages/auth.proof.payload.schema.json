@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sarathy.local/schemas/messages/auth.proof.payload.schema.json",
+  "title": "auth.proof",
+  "description": "Node proves its identity.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "signature"
+  ],
+  "properties": {
+    "signature": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{86}$",
+      "description": "By the node key, over the login transcript with role node."
+    }
+  }
+}

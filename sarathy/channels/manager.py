@@ -122,6 +122,11 @@ class ChannelManager:
             except ImportError as e:
                 logger.warning("Dashboard channel not available: {}", e)
 
+        # Clients (other machines offering tools) — also on the dashboard app, since
+        # accepting one is a decision only the dashboard can take.
+        if self.config.channels.clients.enabled and "dashboard" in self.channels:
+            self._init_clients(self.channels["dashboard"])
+
         # Satellites channel (LAN voice pucks) — mounts on the dashboard app.
         if self.config.channels.satellites.enabled:
             try:
@@ -158,6 +163,42 @@ class ChannelManager:
                 logger.info("Backend channel enabled")
             except ImportError as e:
                 logger.warning("Backend channel not available: {}", e)
+
+    def _init_clients(self, dashboard) -> None:
+        from sarathy.bus.events import InboundMessage
+        from sarathy.clients import ClientHub, ClientStore, Work
+
+        try:
+            store = ClientStore()
+        except (OSError, ValueError) as e:
+            logger.error("Clients are off: {}", e)
+            return
+
+        async def notify(title: str, body: str) -> None:
+            await dashboard.send_notification(title, body, tab="clients")
+
+        async def on_late_result(work: Work) -> None:
+            # Bring the conversation that asked back to life. Only the fact goes in:
+            # the output is read through node_job, where it is marked as data.
+            if work.origin is None or work.origin[0] not in self.channels:
+                return
+            await self.bus.publish_inbound(
+                InboundMessage(
+                    channel="system",
+                    sender_id="clients",
+                    chat_id=":".join(work.origin),
+                    content=(
+                        f"[Work on a client ended] {work.tool} on {work.node}, ID {work.id}, "
+                        f"state {work.state}. Read it with node_job, then tell the user briefly."
+                    ),
+                )
+            )
+
+        hub = ClientHub(store, notify=notify, on_late_result=on_late_result)
+        dashboard.clients = hub
+        dashboard.add_mount(hub.mount)
+        if self.agent is not None:
+            self.agent.attach_clients(hub)
 
     async def _start_channel(self, name: str, channel: BaseChannel) -> None:
         """Start a channel, retrying transient failures with backoff.

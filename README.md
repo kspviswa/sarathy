@@ -197,9 +197,25 @@ Web search supports Firecrawl and Brave. If `tools.web.search.api_key` is empty,
 | Email | `channels.email` | IMAP and SMTP settings; requires `consentGranted: true` |
 | Dashboard | `channels.dashboard` | Host, port, streaming, pairing keys, optional IP allowlist |
 | Satellites | `channels.satellites` | LAN voice pucks, CIDR allowlist, music and live radio playback |
+| Clients | `channels.clients` | Other machines running the [Sarathy client](https://github.com/kspviswa/sarathyos); on by default, served by the dashboard at `/sc` |
 | Backend | `channels.backend` | Localhost-only event API for agents and jobs; requires a bearer token |
 
 All channels share `channels.sendProgress` and `channels.sendToolHints`. Telegram and Discord also support streaming and typing/progress updates.
+
+### Clients
+
+Sarathy can use tools on your other machines, such as reading a shared folder or starting a coding agent. Install the [Sarathy client](https://github.com/kspviswa/sarathyos) there, then:
+
+1. Run `sc pair --gateway wss://<your dashboard address>/sc` on that machine. It shows a code.
+2. In the dashboard, open **Settings, Clients**, compare the code, and accept.
+
+The machine decides what Sarathy may do. It offers a fixed list of tools, never a shell, and its owner turns tools on, shares folders and approves requests there. Nothing in the dashboard or in a chat can change that.
+
+- Plain `ws://` to another machine is refused by the client unless its config sets `gateway.allow_insecure: true`. Prefer TLS or a private network such as Tailscale.
+- Accepted machines and the gateway's own key are kept in `~/.sarathy/clients/`. Back it up: with a new key, every machine has to pair again.
+- Set `channels.clients.enabled` to `false` and restart to close `/sc`.
+
+The messages are described in the client's [`docs/PROTOCOL.md`](https://github.com/kspviswa/sarathyos/blob/main/docs/PROTOCOL.md).
 
 ### CLI reference
 

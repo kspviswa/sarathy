@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sarathy.local/schemas/registry.json",
+  "title": "SC Schema Registry",
+  "description": "Entry point for the SC wire protocol. Both ends load this file.",
+  "registry_version": 2,
+  "envelope": "envelope.schema.json",
+  "dispatch": "messages.schema.json",
+  "capability": "capability.schema.json",
+  "messages": {
+    "approval.request": {
+      "schema": "messages/approval.request.payload.schema.json",
+      "direction": "sc->gateway"
+    },
+    "approval.update": {
+      "schema": "messages/approval.update.payload.schema.json",
+      "direction": "sc->gateway"
+    },
+    "auth.challenge": {
+      "schema": "messages/auth.challenge.payload.schema.json",
+      "direction": "gateway->sc"
+    },
+    "auth.hello": {
+      "schema": "messages/auth.hello.payload.schema.json",
+      "direction": "sc->gateway"
+    },
+    "auth.proof": {
+      "schema": "messages/auth.proof.payload.schema.json",
+      "direction": "sc->gateway"
+    },
+    "auth.result": {
+      "schema": "messages/auth.result.payload.schema.json",
+      "direction": "gateway->sc"
+    },
+    "capability.update": {
+      "schema": "messages/capability.update.payload.schema.json",
+      "direction": "sc->gateway"
+    },
+    "heartbeat": {
+      "schema": "messages/heartbeat.payload.schema.json",
+      "direction": "sc->gateway"
+    },
+    "job.cancel": {
+      "schema": "messages/job.cancel.payload.schema.json",
+      "direction": "gateway->sc"
+    },
+    "job.events": {
+      "schema": "messages/job.events.payload.schema.json",
+      "direction": "sc->gateway"
+    },
+    "job.status": {
+      "schema": "messages/job.status.payload.schema.json",
+      "direction": "sc->gateway"
+    },
+    "job.submit": {
+      "schema": "messages/job.submit.payload.schema.json",
+      "direction": "gateway->sc"
+    },
+    "tool.call": {
+      "schema": "messages/tool.call.payload.schema.json",
+      "direction": "gateway->sc"
+    },
+    "tool.result": {
+      "schema": "messages/tool.result.payload.schema.json",
+      "direction": "sc->gateway"
+    }
+  }
+}

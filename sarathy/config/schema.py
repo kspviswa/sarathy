@@ -125,6 +125,16 @@ class SatellitesConfig(Base):
     allowed_tools: list[str] = Field(default_factory=_default_satellites_allowed_tools)
 
 
+class ClientsConfig(Base):
+    """Sarathy Clients: other machines that connect to ``/sc`` on the dashboard's port.
+
+    A client can do nothing until a person accepts it in the dashboard, and what it
+    offers is decided on that machine. Turn this off to close ``/sc`` altogether.
+    """
+
+    enabled: bool = True
+
+
 class TTSEngineConfig(Base):
     """A script-backed TTS engine known to ``voice/tts.sh``."""
 
@@ -234,6 +244,7 @@ class ChannelsConfig(Base):
     email: EmailConfig = Field(default_factory=EmailConfig)
     dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
     satellites: SatellitesConfig = Field(default_factory=SatellitesConfig)
+    clients: ClientsConfig = Field(default_factory=ClientsConfig)
     backend: BackendConfig = Field(default_factory=BackendConfig)
 
 

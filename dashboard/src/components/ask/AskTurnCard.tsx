@@ -130,7 +130,7 @@ export function AskTurnCard({
 
   return (
     <article
-      className="flex flex-col gap-4 lg:flex-row lg:gap-6 lg:justify-center"
+      className="group flex flex-col gap-4 border-t pt-8 first:border-t-0 first:pt-0 lg:flex-row lg:justify-center lg:gap-8"
       data-testid="ask-turn"
     >
       <div
@@ -140,7 +140,7 @@ export function AskTurnCard({
         {/* --------------------------------------------------------- heading */}
         <div className="flex items-start gap-2">
           <h2
-            className="min-w-0 flex-1 break-words text-xl font-medium sm:text-2xl"
+            className="min-w-0 flex-1 text-pretty break-words text-lg font-semibold leading-snug sm:text-xl"
             data-testid="ask-turn-query"
             data-chat-body=""
           >
@@ -206,9 +206,6 @@ export function AskTurnCard({
         {/* ---------------------------------------------------------- answer */}
         {(hasAnswer || streaming) && (
           <div className="flex flex-col gap-2" data-testid="ask-answer">
-            <h3 className="text-sm font-semibold text-muted-foreground">
-              Answer
-            </h3>
             <div data-chat-body="">
               <AskAnswer
                 answer={turn.answer}
@@ -245,11 +242,14 @@ export function AskTurnCard({
           </div>
         )}
 
+        {/* One closing line per turn: what you can do on the left, what it took on
+            the right. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         {hasAnswer && (
           <div
             className={cn(
-              "flex items-center gap-1 border-t pt-2",
-              alwaysShowActions ? "opacity-100" : "opacity-0 transition-opacity group-hover:opacity-100",
+              "-ml-1.5 flex items-center gap-1",
+              !alwaysShowActions && "opacity-60 transition-opacity focus-within:opacity-100 group-hover:opacity-100",
             )}
             data-testid="ask-actions"
           >
@@ -363,6 +363,7 @@ export function AskTurnCard({
             )}
           </div>
         )}
+        </div>
       </div>
 
       {/* Spec 175 §G: reserve the rail gutter for the whole life of the turn

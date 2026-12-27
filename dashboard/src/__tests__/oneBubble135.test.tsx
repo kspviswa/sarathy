@@ -265,8 +265,11 @@ describe("desktop composer — one footprint, one radius, one accent (spec 135 �
     const input = screen.getByPlaceholderText(/Message Sarathy/);
     const send = screen.getByRole("button", { name: "Send" });
     // One accent (`primary`) for both: the composer lights up as one unit.
-    expect(input.className).toContain("focus-visible:ring-primary");
-    expect(input.className).toContain("focus-visible:border-primary");
+    // The box around the text carries it, so the controls light up with the text.
+    const box = input.closest('[data-testid="composer-box"]') as HTMLElement;
+    expect(box.className).toContain("focus-within:ring-primary");
+    expect(box.className).toContain("focus-within:border-primary");
+    expect(box.contains(send)).toBe(true);
     expect(send.className).toContain("rounded-lg");
     // Symmetric vertical padding, so the first line starts level with the 36px
     // controls whether the box holds one line or ten.
@@ -294,8 +297,9 @@ describe("mobile composer mirrors the desktop treatment (spec 135 §B)", () => {
   it("shares the accent with the input", () => {
     render(<MobileChatView {...props} messages={[]} />);
     const input = screen.getByTestId("mobile-composer-input");
-    expect(input.className).toContain("focus-visible:ring-primary");
-    expect(input.className).toContain("rounded-lg");
+    const box = input.closest('[data-testid="composer-box"]') as HTMLElement;
+    expect(box.className).toContain("focus-within:ring-primary");
+    expect(box.contains(screen.getByTestId("mobile-send"))).toBe(true);
   });
 });
 

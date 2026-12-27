@@ -4,7 +4,7 @@ import { toast } from "sonner";
 
 import { FilePreview } from "@/components/FilePreview";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { SectionToolbar } from "@/components/SectionToolbar";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { api } from "@/lib/api";
 import { filePreviewKind } from "@/lib/filePreview";
@@ -87,19 +87,21 @@ export function FilesView({ initialFile }: { initialFile?: string | null }) {
   }
 
   return (
-    <div className="flex h-full flex-col gap-3 p-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+    <div className="flex h-full flex-col">
+      <SectionToolbar barClassName="flex items-center justify-between border-b px-4 py-1.5">
+        <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
           <FolderOpen className="size-4" />
-          <span className="truncate font-mono">{root || "workspace"}</span>
+          <span className="max-w-[16rem] truncate" title={root}>
+            {root?.split("/").filter(Boolean).pop() || "workspace"}
+          </span>
         </div>
         <Button variant="ghost" size="icon" onClick={() => void loadTree()} title="Refresh">
           <RefreshCw className={cn(loadingTree && "animate-spin")} />
         </Button>
-      </div>
+      </SectionToolbar>
 
-      <div className="grid flex-1 gap-3 lg:grid-cols-[minmax(0,300px)_1fr]">
-        <Card className="min-h-0 overflow-hidden">
+      <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,260px)_1fr]">
+        <div className="min-h-0 overflow-hidden border-b md:border-b-0 md:border-r">
           <ScrollArea className="h-full">
             <div className="p-2">
               {loadingTree ? (
@@ -123,15 +125,15 @@ export function FilesView({ initialFile }: { initialFile?: string | null }) {
               )}
             </div>
           </ScrollArea>
-        </Card>
+        </div>
 
-        <Card className="flex min-h-0 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-col">
           {path ? (
             <>
               <div className="flex items-center justify-between gap-2 border-b px-4 py-2.5">
-                <span className="truncate font-mono text-sm">{path}</span>
+                <span className="truncate text-sm font-medium">{path}</span>
                 <div className="flex shrink-0 items-center gap-1">
-                  {dirty ? <span className="text-xs text-muted-foreground">unsaved</span> : null}
+                  {dirty ? <span className="text-xs text-muted-foreground">Not saved</span> : null}
                   {filePreviewKind(path) !== "plain" && (
                     <Button
                       variant="outline"
@@ -177,7 +179,7 @@ export function FilesView({ initialFile }: { initialFile?: string | null }) {
               Select a file to view or edit it
             </div>
           )}
-        </Card>
+        </div>
       </div>
     </div>
   );
@@ -205,10 +207,10 @@ function TreeNode({
       <button
         onClick={() => (isDir ? onToggleDir(node.path) : onOpen(node.path))}
         className={cn(
-          "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors",
+          "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] transition-colors",
           !isDir && selected === node.path
-            ? "bg-primary text-primary-foreground"
-            : "hover:bg-accent hover:text-accent-foreground",
+            ? "bg-foreground/10 font-medium"
+            : "hover:bg-foreground/5",
         )}
         style={{ paddingLeft: `${8 + depth * 14}px` }}
       >

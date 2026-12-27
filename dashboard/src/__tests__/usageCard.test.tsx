@@ -198,8 +198,8 @@ describe("UsageCard — renders headline stats from mocked api.usageSummary", ()
     expect(screen.getByText("ollama")).toBeInTheDocument();
 
     // Check requests count
-    expect(screen.getByText("6 req")).toBeInTheDocument();
-    expect(screen.getByText("4 req")).toBeInTheDocument();
+    expect(screen.getByText("6 requests")).toBeInTheDocument();
+    expect(screen.getByText("4 requests")).toBeInTheDocument();
 
     // Check cache hit % per model
     expect(screen.getByText("33.3%")).toBeInTheDocument();
@@ -313,7 +313,7 @@ describe("UsageCard — windows follow the stored data span", () => {
     expect(screen.getByText("All time")).toBeInTheDocument();
     expect(screen.queryByText("Last 3 months")).not.toBeInTheDocument();
     expect(screen.queryByText("Last year")).not.toBeInTheDocument();
-    expect(screen.getByText("Window: Last 7 days · all models")).toBeInTheDocument();
+    expect(screen.getByText("Last 7 days, all models")).toBeInTheDocument();
   });
 
   it("offers every window when the data spans 2000 days", async () => {
@@ -342,7 +342,7 @@ describe("UsageCard — windows follow the stored data span", () => {
     });
 
     expect(api.usageSummary).toHaveBeenLastCalledWith(90, null);
-    expect(screen.getByText("Window: Last 3 months · all models")).toBeInTheDocument();
+    expect(screen.getByText("Last 3 months, all models")).toBeInTheDocument();
   });
 
   it("refetches with days=0 when All time is selected", async () => {
@@ -354,7 +354,7 @@ describe("UsageCard — windows follow the stored data span", () => {
     });
 
     expect(api.usageSummary).toHaveBeenLastCalledWith(0, null);
-    expect(screen.getByText("Window: All time (2000 days) · all models")).toBeInTheDocument();
+    expect(screen.getByText("All time (2000 days), all models")).toBeInTheDocument();
   });
 
   it("treats missing span metadata as no long windows (older gateways)", async () => {

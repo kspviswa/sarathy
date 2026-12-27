@@ -1,4 +1,4 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
@@ -56,16 +56,16 @@ export function Collapsible({
         aria-expanded={openState}
         aria-controls={regionId}
         onClick={() => setOpen(!openState)}
-        className="flex w-full items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-left text-sm font-medium transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex w-full items-center gap-2 rounded-md py-1.5 text-left text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <span className="min-w-0 flex-1 truncate">{title}</span>
-        <ChevronDown
+        <ChevronRight
           className={cn(
-            "size-4 shrink-0 text-muted-foreground transition-transform",
-            openState && "rotate-180",
+            "size-3.5 shrink-0 transition-transform duration-200",
+            openState && "rotate-90",
           )}
           aria-hidden="true"
         />
+        <span className="min-w-0 truncate">{title}</span>
       </button>
       {openState && (
         <div

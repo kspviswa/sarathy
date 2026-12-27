@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import {
   Section,
   SectionContent,
-  SectionDescription,
   SectionHeader,
   SectionTitle,
 } from "@/components/ui/section";
@@ -26,6 +25,10 @@ import {
   writeComposedFont,
   type FontListSource,
 } from "@/lib/appearanceFonts";
+import { ChatFontScaleControl, useChatFontScale } from "@/components/ChatFontScaleControl";
+import { useTheme } from "@/lib/theme";
+import { THEMES } from "@/lib/themes";
+import { cn } from "@/lib/utils";
 
 const DEFAULT_OPTION = "__default__";
 
@@ -82,16 +85,17 @@ export function AppearanceSettings() {
       <Section>
         <SectionHeader>
           <SectionTitle>Appearance</SectionTitle>
-          <SectionDescription>
-            Choose fonts for the app chrome and for composed / generated text.
-            System fonts load on demand — not a hardcoded shortlist.
-          </SectionDescription>
         </SectionHeader>
         <SectionContent className="flex flex-col gap-6">
+          <ThemePicker />
+
+          <ReadingSize />
+
           <div className="flex flex-col gap-2">
             <Button
               type="button"
               variant="outline"
+              className="self-start"
               onClick={() => void loadFonts()}
               disabled={loading}
               data-testid="appearance-load-fonts"
@@ -118,8 +122,7 @@ export function AppearanceSettings() {
             ) : null}
             {source == null ? (
               <p className="text-xs text-muted-foreground" data-testid="appearance-idle-note">
-                Press “Load system fonts” to populate the pickers from fonts
-                installed on this machine.
+                Load the fonts installed on this device to choose from them below.
               </p>
             ) : null}
           </div>
@@ -127,7 +130,7 @@ export function AppearanceSettings() {
           <FontFaceField
             id="app-font"
             label="App font"
-            description="Navigation, headers, panels, settings, and lists."
+            description="Menus, titles, lists and settings."
             value={selectValue(appFont)}
             families={familiesWith(families, appFont)}
             onChange={persistApp}
@@ -137,8 +140,8 @@ export function AppearanceSettings() {
 
           <FontFaceField
             id="composed-font"
-            label="Composed / generated text"
-            description="Composer, preview, and conversation bubbles (chat + ask)."
+            label="Message font"
+            description="What you write and what Sarathy answers."
             value={selectValue(composedFont)}
             families={familiesWith(families, composedFont)}
             onChange={persistComposed}
@@ -147,6 +150,56 @@ export function AppearanceSettings() {
           />
         </SectionContent>
       </Section>
+    </div>
+  );
+}
+
+/** The size of messages and answers; on a phone this is its only place. */
+function ReadingSize() {
+  const { scale, increase, decrease, reset } = useChatFontScale();
+  return (
+    <div className="flex items-center justify-between gap-4" data-testid="appearance-reading-size">
+      <div className="flex flex-col gap-1">
+        <Label>Reading size</Label>
+        <p className="text-xs text-muted-foreground">Messages in Chat and answers in Ask.</p>
+      </div>
+      <ChatFontScaleControl
+        scale={scale}
+        onIncrease={increase}
+        onDecrease={decrease}
+        onReset={reset}
+        className="bg-foreground/[0.07]"
+      />
+    </div>
+  );
+}
+
+/** Every palette at once, so one can be picked by looking. */
+function ThemePicker() {
+  const { theme, setTheme } = useTheme();
+  return (
+    <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+      {THEMES.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          role="radio"
+          aria-checked={theme === option.id}
+          onClick={() => setTheme(option.id)}
+          data-testid={`appearance-theme-${option.id}`}
+          className={cn(
+            "flex flex-col items-center gap-2 rounded-xl px-2 py-3 text-xs transition-colors hover:bg-foreground/5",
+            theme === option.id && "bg-foreground/10 font-medium",
+          )}
+        >
+          <span
+            className="size-8 rounded-full ring-1 ring-inset ring-foreground/15"
+            style={{ backgroundColor: option.swatch }}
+            aria-hidden="true"
+          />
+          {option.label}
+        </button>
+      ))}
     </div>
   );
 }

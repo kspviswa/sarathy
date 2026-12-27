@@ -1,4 +1,4 @@
-import { ExternalLink, ImageOff } from "lucide-react";
+import { ImageOff, Play } from "lucide-react";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { AskMedia } from "@/lib/ask";
@@ -21,6 +21,9 @@ const RAIL_THUMB_COUNT = 3;
  * tiles and the rest hide behind the tile.
  */
 const RAIL_MORE_THRESHOLD = RAIL_THUMB_COUNT + 1;
+
+/** Videos listed before "Show all": the column should not outgrow the answer beside it. */
+const RAIL_VIDEO_COUNT = 2;
 
 /** The image an item actually points at, in preference order. */
 function imageSrc(item: AskMedia): string {
@@ -101,13 +104,29 @@ function Thumb({
 }
 
 /** One video tile — a link to the provider page, never an embed. */
-function VideoTile({ item, className }: { item: AskMedia; className?: string }) {
+function VideoTile({
+  item,
+  className,
+  row = false,
+}: {
+  item: AskMedia;
+  className?: string;
+  /** Thumbnail beside the title (the desktop column) instead of above it. */
+  row?: boolean;
+}) {
+  const frame = row
+    ? "flex items-center gap-2.5 rounded-lg p-1"
+    : "overflow-hidden rounded-lg border bg-card";
   const src = item.thumb || item.img_src || "";
   const href = videoHref(item);
 
   const body = (
     <>
-      <div className="relative aspect-video w-full overflow-hidden bg-muted">
+      <div
+        className={cn(
+          "relative aspect-video overflow-hidden bg-muted",
+          row ? "w-24 shrink-0 rounded-md" : "w-full",
+        )}>
         {src ? (
           <Thumb
             src={src}
@@ -119,22 +138,19 @@ function VideoTile({ item, className }: { item: AskMedia; className?: string }) 
             Video
           </div>
         )}
-        <div className="absolute inset-0 flex items-center justify-center">
-          <div className="rounded-full bg-black/60 px-2 py-1 text-xs text-white">Play</div>
-        </div>
-        <ExternalLink
-          className="absolute right-1.5 top-1.5 size-3.5 text-white drop-shadow"
-          aria-hidden="true"
-        />
-      </div>
-      <div className="flex items-center gap-1 p-2">
-        <span
-          className="min-w-0 flex-1 truncate text-[10px] text-muted-foreground"
-          title={item.title}
-        >
-          {item.title || href || "Video"}
+        <span className="absolute inset-0 m-auto flex size-7 items-center justify-center rounded-full bg-black/60 text-white">
+          <Play className="ml-0.5 size-3.5 fill-current" aria-hidden="true" />
         </span>
       </div>
+      <span
+        className={cn(
+          "line-clamp-2 min-w-0 text-xs leading-snug text-foreground",
+          row ? "flex-1" : "p-2",
+        )}
+        title={item.title}
+      >
+        {item.title || href || "Video"}
+      </span>
     </>
   );
 
@@ -142,7 +158,7 @@ function VideoTile({ item, className }: { item: AskMedia; className?: string }) 
     return (
       <div
         data-testid="ask-media-video-static"
-        className={cn("overflow-hidden rounded-lg border bg-card", className)}
+        className={cn(frame, className)}
       >
         {body}
       </div>
@@ -156,7 +172,9 @@ function VideoTile({ item, className }: { item: AskMedia; className?: string }) 
       target="_blank"
       rel="noreferrer noopener"
       className={cn(
-        "group block overflow-hidden rounded-lg border bg-card transition-colors hover:bg-accent/50",
+        "group transition-colors hover:bg-accent/50",
+        !row && "block",
+        frame,
         className,
       )}
     >
@@ -180,6 +198,7 @@ export function AskMediaView({
   toolbar?: ReactNode;
 }) {
   const lightbox = useLightbox();
+  const [allVideos, setAllVideos] = useState(false);
 
   const images = media.filter((m) => m.kind === "image");
   const videos = media.filter((m) => m.kind === "video");
@@ -207,7 +226,7 @@ export function AskMediaView({
 
     return (
       <aside
-        className="flex w-full shrink-0 flex-col gap-3 lg:sticky lg:top-4 lg:self-start lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:w-72"
+        className="flex w-full shrink-0 flex-col gap-3 lg:sticky lg:top-4 lg:w-72 lg:self-start"
         data-testid="ask-media-rail"
         aria-label="Media rail"
       >
@@ -223,7 +242,8 @@ export function AskMediaView({
                     key={`${href}-${index}`}
                     item={item}
                     onOpen={() => openImage(item)}
-                    className="group relative block overflow-hidden rounded-lg border bg-card text-left"
+                    className="group relative block overflow-hidden rounded-lg bg-muted text-left"
+                    caption={false}
                   />
                 );
               })}
@@ -232,7 +252,7 @@ export function AskMediaView({
                   type="button"
                   data-testid="ask-media-more"
                   onClick={() => openImage(images[RAIL_THUMB_COUNT])}
-                  className="flex w-full flex-col justify-between rounded-lg border bg-card p-2 text-left transition-colors hover:bg-accent/50"
+                  className="flex w-full flex-col justify-between rounded-lg bg-foreground/5 p-2 text-left transition-colors hover:bg-foreground/10"
                 >
                   <span className="flex flex-row items-center gap-1">
                     {images.slice(RAIL_THUMB_COUNT, RAIL_THUMB_COUNT + 3).map((image, i) => (
@@ -252,10 +272,21 @@ export function AskMediaView({
           </div>
         )}
         {hasMedia && videos.length > 0 && (
-          <div className="flex flex-col gap-2">
-            {videos.map((item, index) => (
-              <VideoTile key={`${item.url}-${index}`} item={item} />
+          <div className="-mx-1 flex flex-col gap-1">
+            {(allVideos ? videos : videos.slice(0, RAIL_VIDEO_COUNT)).map((item, index) => (
+              <VideoTile key={`${item.url}-${index}`} item={item} row />
             ))}
+            {videos.length > RAIL_VIDEO_COUNT && (
+              <button
+                type="button"
+                data-testid="ask-media-videos-more"
+                aria-expanded={allVideos}
+                onClick={() => setAllVideos((open) => !open)}
+                className="self-start rounded-md px-1 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {allVideos ? "Show fewer videos" : `Show all ${videos.length} videos`}
+              </button>
+            )}
           </div>
         )}
         {hasMedia && images.length === 0 && videos.length === 0 && !toolbar && (
@@ -324,10 +355,13 @@ function MediaThumb({
   item,
   onOpen,
   className,
+  caption = true,
 }: {
   item: AskMedia;
   onOpen: () => void;
   className?: string;
+  /** The desktop column is too narrow for a title; the picture opens with it. */
+  caption?: boolean;
 }) {
   return (
     <button
@@ -344,8 +378,8 @@ function MediaThumb({
           className="absolute inset-0 h-full w-full object-cover transition-transform group-hover:scale-105"
         />
       </div>
-      {item.title && (
-        <div className="truncate p-1 text-[10px] text-muted-foreground">{item.title}</div>
+      {caption && item.title && (
+        <div className="truncate px-1.5 py-1 text-[11px] text-muted-foreground">{item.title}</div>
       )}
     </button>
   );

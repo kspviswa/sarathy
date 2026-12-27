@@ -141,7 +141,7 @@ export function ChatFontScaleControl({
   return (
     <div
       className={cn(
-        "inline-flex items-center gap-0.5 rounded-lg border border-border/60 bg-background/60",
+        "inline-flex items-center gap-0.5 rounded-lg",
         compact ? "h-9 px-0.5" : "h-9 px-1",
         className,
       )}

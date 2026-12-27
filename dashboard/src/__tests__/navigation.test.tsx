@@ -125,7 +125,7 @@ import DesktopApp from "@/App";
 import { ChatView } from "@/views/ChatView";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { relativeTime } from "@/lib/relativeTime";
-import { COMPOSER_MAX_HEIGHT, COMPOSER_MIN_HEIGHT } from "@/views/ChatView";
+import { COMPOSER_DEFAULT_HEIGHT, COMPOSER_MAX_HEIGHT, COMPOSER_MIN_HEIGHT } from "@/views/ChatView";
 import { api } from "@/lib/api";
 
 async function renderApp() {
@@ -400,7 +400,7 @@ describe("Composer — drag to resize, no expand toggle", () => {
     const handle = screen.getByTestId("composer-resize-handle");
     const textarea = screen.getByRole("textbox") as HTMLTextAreaElement;
     fireEvent.keyDown(handle, { key: "ArrowUp" });
-    expect(parseInt(textarea.style.height, 10)).toBe(120);
+    expect(parseInt(textarea.style.height, 10)).toBe(COMPOSER_DEFAULT_HEIGHT + 24);
   });
 });
 

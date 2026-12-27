@@ -214,8 +214,8 @@ export function AskSurface({ variant = "desktop" }: { variant?: "desktop" | "mob
                   <Sparkles className="size-6 text-muted-foreground" />
                   <p className="text-sm font-medium">Ask anything</p>
                   <p className="max-w-sm text-xs text-muted-foreground">
-                    Sarathy researches the question, shows its sources and writes the answer —
-                    in one continuous thread.
+                    Sarathy researches the question and writes an answer with its sources.
+                    Follow-up questions stay in the same thread.
                   </p>
                 </div>
               ) : (

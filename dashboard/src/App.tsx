@@ -21,6 +21,7 @@ import { DEFAULT_SUGGESTIONS } from "@/components/GreetingState";
 import { Logo } from "@/components/logo";
 import { NotificationControls } from "@/components/NotificationControls";
 import { PresenceIndicator } from "@/components/Presence";
+import { ToolbarSlotContext } from "@/components/SectionToolbar";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { api, AuthError, clearToken, getToken } from "@/lib/api";
@@ -105,6 +106,7 @@ function AppInner() {
   const [voiceNavPhase, setVoiceNavPhase] = useState<VoiceNavPhase>("idle");
   const [navShake, setNavShake] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
   const [railOpen, setRailOpen] = useState(false);
   const [commands, setCommands] = useState<SlashCommand[]>([]);
   // Kept warm for SessionsView deep-links / socket refresh; greeting chips no
@@ -503,7 +505,7 @@ function AppInner() {
         className={cn(
           // safe-top: the rail spans the full viewport height at md+, so on
           // iPad/notch devices its top row collided with the status bar.
-          "safe-top safe-bottom order-2 flex shrink-0 flex-col overflow-y-auto border-t bg-background md:order-1 md:w-64 md:border-r md:border-t-0",
+          "safe-top safe-bottom order-2 flex shrink-0 flex-col overflow-y-auto border-t bg-sidebar md:order-1 md:w-56 md:border-r md:border-t-0",
           railOpen ? "flex" : "hidden md:flex",
         )}
         data-testid="left-rail"
@@ -525,27 +527,16 @@ function AppInner() {
           {SECTIONS.map(({ id, label, icon: Icon }) => (
             <Button
               key={id}
-              variant={section === id ? "secondary" : "ghost"}
+              variant="ghost"
               size="sm"
               onClick={() => requestSection(id)}
               aria-current={section === id ? "page" : undefined}
               data-testid={`nav-${id}`}
-              /* Job 132 §E: the pill eases between states and the active marker
-                 grows in beside it. `motion-reduce` drops the transition for
-                 users who ask for reduced motion. */
               className={cn(
-                "relative w-full justify-start transition-[background-color,color,transform] duration-200 ease-out motion-reduce:transition-none",
-                section !== id && "text-muted-foreground",
+                "w-full justify-start gap-2.5 px-2.5 text-[13px] transition-colors motion-reduce:transition-none font-normal hover:bg-foreground/5 hover:text-foreground",
+                section === id && "bg-foreground/10 font-medium hover:bg-foreground/10",
               )}
             >
-              <span
-                aria-hidden="true"
-                data-testid={`nav-indicator-${id}`}
-                className={cn(
-                  "absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary transition-all duration-200 ease-out motion-reduce:transition-none",
-                  section === id ? "scale-y-100 opacity-100" : "scale-y-50 opacity-0",
-                )}
-              />
               <Icon className="size-4" />
               <span className="flex-1 text-left">{label}</span>
               {unread[id] ? (
@@ -588,7 +579,7 @@ function AppInner() {
             only ~590px for this bar — "Notifications" used to wrap one letter
             per line and blow the header up to 181px. */}
         <header
-          className="safe-top flex flex-nowrap items-center gap-2 border-b bg-background/80 px-3 py-2 backdrop-blur"
+          className="safe-top flex min-h-14 flex-nowrap items-center gap-1 border-b px-3 pb-2"
           data-testid="desktop-header"
         >
           <button
@@ -613,7 +604,8 @@ function AppInner() {
             {SECTIONS.find((s) => s.id === section)?.label}
           </h1>
 
-          <PresenceIndicator state={reaction} />
+          <div ref={setToolbarSlot} className="flex min-w-0 items-center" />
+          <PresenceIndicator state={reaction} className="mx-1" />
           <NotificationControls
             enabled={notificationsEnabled}
             onEnabledChange={setNotificationsEnabled}
@@ -624,12 +616,12 @@ function AppInner() {
             onNavigate={(tab) => navigate(tab)}
             onReply={(n) => void handleNotificationReply(n)}
           />
-          <ThemeToggle />
+          <ThemeToggle compact />
 
           <div className="hidden items-center gap-2 md:flex">
             {/* Not a dead label: the session this surface is talking to. */}
             <span
-              className="hidden max-w-[12rem] truncate font-mono text-[11px] text-muted-foreground lg:inline"
+              className="hidden max-w-[12rem] truncate text-xs text-muted-foreground 2xl:inline"
               title={transcriptKey ?? DASHBOARD_SESSION_KEY}
               data-testid="session-badge"
             >
@@ -650,6 +642,7 @@ function AppInner() {
         {/* Tab-style main area: activating a section swaps this region. `key`
             re-mounts it per section so the entry transition (job 132 §E) runs
             on every switch instead of only the first paint. */}
+        <ToolbarSlotContext.Provider value={toolbarSlot}>
         <div
           key={section}
           className="section-in min-h-0 flex-1 overflow-hidden"
@@ -672,7 +665,6 @@ function AppInner() {
                 messages={messages}
                 streaming={streaming}
                 loading={loadingHistory}
-                reaction={reaction}
                 onSend={handleSend}
                 onStop={handleStop}
                 onNewChat={handleNewChat}
@@ -695,11 +687,14 @@ function AppInner() {
           )}
 
           {section === "consult" && (
-            <ConsultView
-              initialThreadKey={consultThreadKey}
-              onOpenFiles={handleOpenFile}
-              socket={socket}
-            />
+            // The chat in here belongs to one consult, not to the window.
+            <ToolbarSlotContext.Provider value={null}>
+              <ConsultView
+                initialThreadKey={consultThreadKey}
+                onOpenFiles={handleOpenFile}
+                socket={socket}
+              />
+            </ToolbarSlotContext.Provider>
           )}
 
           {section === "voice" && (
@@ -735,6 +730,7 @@ function AppInner() {
             />
           )}
         </div>
+        </ToolbarSlotContext.Provider>
       </main>
 
       {/* bottom nav on mobile */}

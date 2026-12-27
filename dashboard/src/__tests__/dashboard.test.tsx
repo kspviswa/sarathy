@@ -295,7 +295,7 @@ describe("CodeBlock — renders with expected classes", () => {
       <CodeBlock className="language-python">{"print('hello')"}</CodeBlock>,
     );
     const wrapper = container.firstChild as HTMLElement;
-    expect(wrapper).toHaveClass("border", "overflow-hidden", "rounded-lg");
+    expect(wrapper).toHaveClass("code-block");
 
     expect(screen.getByText("python")).toBeInTheDocument();
     expect(screen.getByText("Copy")).toBeInTheDocument();
@@ -310,17 +310,19 @@ describe("CodeBlock — renders with expected classes", () => {
 });
 
 describe("User message bubble — no excess bottom padding", () => {
-  it("user bubble has py-2 (not py-2.5) for tighter spacing", () => {
+  it("puts the user's message in a bubble and the answer on the page itself", () => {
     render(
       <ChatView
         {...defaultProps}
-        messages={[{ role: "user", content: "Hello world" }]}
+        messages={[
+          { role: "user", content: "Hello world" },
+          { role: "assistant", content: "Hi there" },
+        ]}
       />,
     );
-    const bubble = screen.getByText("Hello world").closest("[class*='bg-primary']");
-    expect(bubble).toBeInTheDocument();
-    expect(bubble!.className).toContain("py-2");
-    expect(bubble!.className).not.toContain("py-2.5");
+    expect(screen.getByText("Hello world").closest("[class~='bg-primary']")).toBeInTheDocument();
+    const answer = screen.getByText("Hi there");
+    expect(answer.closest("[class~='bg-primary'], [class~='bg-card'], [class~='bg-muted']")).toBeNull();
   });
 });
 

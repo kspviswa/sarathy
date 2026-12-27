@@ -361,10 +361,10 @@ function ChatsBrowser({
                         key={i}
                         data-testid={m.role === "user" ? "transcript-user" : "transcript-assistant"}
                         className={cn(
-                          "rounded-2xl px-4 py-2.5 text-[15px] leading-relaxed",
+                          "text-sm leading-relaxed",
                           m.role === "user"
-                            ? "self-end bg-primary text-primary-foreground max-w-[85%]"
-                            : "self-start max-w-[85%] border border-border bg-card",
+                            ? "max-w-[80%] self-end rounded-[1.25rem] bg-primary px-4 py-2 text-primary-foreground"
+                            : "max-w-[76ch] self-start",
                         )}
                       >
                         {/* Both sides are markdown (job 132 §D) and cleaned the

@@ -115,25 +115,14 @@ describe("Mobile app — bottom tab bar", () => {
     const tabbar = await screen.findByTestId("mobile-tabbar");
     expect(tabbar).toBeInTheDocument();
 
-    // The strip is the scroll container; the overflow affordance lives
-    // outside it, so the tabs are counted inside the strip.
-    const strip = await screen.findByTestId("mobile-tabbar-scroll");
-    const buttons = within(strip).getAllByRole("button");
-    expect(buttons).toHaveLength(8);
-
-    expect(screen.getByLabelText("Chat")).toBeInTheDocument();
-    // Ask sits right after Chat (spec 145 §D).
-    expect(screen.getByLabelText("Ask")).toBeInTheDocument();
-    expect(screen.getByLabelText("Consult")).toBeInTheDocument();
-    expect(screen.getByLabelText("Voice")).toBeInTheDocument();
-    expect(screen.getByLabelText("Jobs")).toBeInTheDocument();
-    // Config and Status merged into Settings (spec 146 §A/§B).
-    expect(screen.getByLabelText("Settings")).toBeInTheDocument();
-
-    // Sessions and Files are TABS again (spec 146 §A, Run 2): the bar
-    // scrolls instead of dropping them.
-    expect(within(strip).getByLabelText("Sessions")).toBeInTheDocument();
-    expect(within(strip).getByLabelText("Files")).toBeInTheDocument();
+    for (const name of ["Chat", "Ask", "Consult", "Voice"]) {
+      expect(within(tabbar).getByLabelText(name)).toBeInTheDocument();
+    }
+    fireEvent.click(within(tabbar).getByLabelText("More"));
+    const strip = screen.getByTestId("mobile-more-sheet");
+    for (const name of ["Jobs", "Settings", "Sessions", "Files"]) {
+      expect(within(strip).getByRole("button", { name })).toBeInTheDocument();
+    }
     // Status is a Settings SEGMENT, never a tab.
     expect(within(strip).queryByLabelText("Config")).not.toBeInTheDocument();
     expect(within(strip).queryByLabelText("Status")).not.toBeInTheDocument();
@@ -186,15 +175,14 @@ describe("Mobile app — bottom tab bar", () => {
     } as never);
 
     render(<MobileApp />);
-    const tabbar = await screen.findByTestId("mobile-tabbar");
-    // Sessions is a tab again (spec 146 §A, Run 2) AND the drawer behind the
+    await screen.findByTestId("mobile-tabbar");
+    // Sessions is a section of its own AND the drawer behind the
     // Chat header's history button still works as a shortcut.
     await act(async () => {
       fireEvent.click(await screen.findByTestId("mobile-sessions-drawer-toggle"));
       await Promise.resolve();
     });
     expect(screen.getByTestId("mobile-sessions-drawer")).toBeInTheDocument();
-    expect(within(tabbar).getByLabelText("Sessions")).toBeInTheDocument();
 
     // Level 1: calendar + marker.
     expect(screen.getByTestId("session-calendar")).toBeInTheDocument();
@@ -277,8 +265,7 @@ describe("Mobile app — bottom tab bar", () => {
       // A widget needs room: the bubble must widen to the available width
       // instead of collapsing to ~186px and crushing the table (desktop
       // MessageRow does the same).
-      const bubble = block.closest(".rounded-2xl");
-      expect(bubble?.className).toContain("w-full");
+      expect(block.closest("[data-chat-body]")).toHaveClass("w-full");
     });
 
     it("shows the commands trigger and opens the palette", async () => {
@@ -745,9 +732,11 @@ describe("Mobile — reply-to-message (parity with desktop)", () => {
       />,
     );
 
+    // Out of the way until asked for.
+    expect(screen.queryByTestId("composer-format-toolbar")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("composer-format-toggle"));
     expect(screen.getByTestId("composer-format-toolbar")).toBeInTheDocument();
     expect(screen.getByTestId("composer-format-bold")).toBeInTheDocument();
-    expect(screen.getByTestId("chat-font-scale")).toBeInTheDocument();
 
     const input = screen.getByTestId("mobile-composer-input");
     fireEvent.change(input, { target: { value: "**bold** draft" } });

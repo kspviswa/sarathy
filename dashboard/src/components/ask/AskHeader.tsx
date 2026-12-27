@@ -1,5 +1,6 @@
 import { History, Plus } from "lucide-react";
 
+import { SectionToolbar } from "@/components/SectionToolbar";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -30,12 +31,12 @@ export function AskHeader({
   onOpenHistory: () => void;
 }) {
   return (
-    <div
-      className="flex shrink-0 items-center gap-1 border-b px-2 py-1"
-      data-testid="ask-header"
+    <SectionToolbar
+      barClassName="flex shrink-0 items-center gap-1 border-b px-2 py-1"
+      testId="ask-header"
     >
       <span
-        className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+        className="min-w-0 max-w-[9rem] flex-1 truncate px-1 text-xs text-muted-foreground md:max-w-xs"
         data-testid="ask-header-title"
         title={title}
       >
@@ -46,28 +47,28 @@ export function AskHeader({
         <Button
           variant="ghost"
           size="icon"
-          className="size-8"
+          className="size-9 text-muted-foreground hover:text-foreground"
           onClick={onNewAsk}
           aria-label="New ask"
           title="New ask"
           data-testid="ask-new-thread"
         >
-          <Plus className="size-4" />
+          <Plus className="size-[1.125rem]" />
         </Button>
       ) : null}
 
       <Button
         variant="ghost"
         size="icon"
-        className="size-8"
+        className="size-9 text-muted-foreground hover:text-foreground"
         onClick={onOpenHistory}
         aria-label="Ask history"
         title="Ask history"
         data-testid="ask-history"
       >
-        <History className="size-4" />
+        <History className="size-[1.125rem]" />
       </Button>
-    </div>
+    </SectionToolbar>
   );
 }
 

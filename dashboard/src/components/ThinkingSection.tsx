@@ -7,8 +7,11 @@ import { formatTurnDuration, type TurnSegment } from "@/lib/transcript";
 import { MD_COMPONENTS, SAFE_REHYPE_PLUGINS } from "@/lib/markdown";
 
 import { cn } from "@/lib/utils";
+import { splitImageHints } from "@/lib/imagePipeline";
 import { ToolChipList } from "./AssistantTurn";
 import { CodeBlock } from "./CodeBlock";
+import { ImageProgress } from "./ImageProgress";
+import { FollowPanel, LiveTail } from "./LiveTail";
 import { ThinkingIndicator } from "./ThinkingIndicator";
 
 interface ThinkingSectionProps {
@@ -102,6 +105,7 @@ export function ThinkingSection({
 }: ThinkingSectionProps) {
   const [internalOpen, setInternalOpen] = useState(false);
   const isOpen = controlledOpen ?? internalOpen;
+  const rootRef = useRef<HTMLDivElement>(null);
   const startTimeRef = useRef(Date.now());
   const [elapsed, setElapsed] = useState(0);
 
@@ -120,6 +124,14 @@ export function ThinkingSection({
   const hasContent =
     toolHints.length > 0 || thinkingContent.length > 0 || notes.length > 0;
   if (!hasContent && !alwaysShow) return null;
+
+  const { image, rest: toolCalls } = splitImageHints(toolHints);
+
+  const collapse = () => {
+    setInternalOpen(false);
+    // The panel can be taller than what is left above it: land on the header.
+    requestAnimationFrame(() => rootRef.current?.scrollIntoView?.({ block: "nearest" }));
+  };
 
   // How long the turn took. Known once the reducer has stamped it; `null` when
   // it never will be (a turn rebuilt from the session file, or one that ended
@@ -148,7 +160,7 @@ export function ThinkingSection({
   const showMeta = steps > 0 || (!done && thinkingContent.length > 0);
 
   return (
-    <div className="think-header" data-testid="thinking-section">
+    <div ref={rootRef} className="think-header" data-testid="thinking-section">
       {hasContent ? (
         <button
           type="button"
@@ -195,14 +207,26 @@ export function ThinkingSection({
           <span className="font-medium thinking-shimmer">Thinking</span>
         </div>
       )}
+      {!done && !isOpen && thinkingContent && (
+        <div className="pb-2 pl-[1.125rem]">
+          <LiveTail text={thinkingContent} onOpen={() => setInternalOpen(true)} />
+        </div>
+      )}
       {isOpen && hasContent && (
-        <div className="space-y-2 pb-2.5 pl-5" data-testid="thinking-body">
+        <FollowPanel
+          live={!done}
+          follow={`${thinkingContent.length}/${toolHints.length}/${notes.length}`}
+          onCollapse={collapse}
+          className="space-y-3 pb-2.5 pl-[1.125rem] pr-2"
+          testId="thinking-body"
+        >
           {thinkingContent && (
-            <div className="text-xs leading-relaxed text-muted-foreground/80">
+            <div className="md md-small text-muted-foreground">
               <CollapseMarkdown text={thinkingContent} onOpenFile={onOpenFile} />
             </div>
           )}
-          {toolHints.length > 0 && <ToolChipList hints={toolHints} />}
+          {image && <ImageProgress phase={image} className="flex" />}
+          {toolCalls.length > 0 && <ToolChipList hints={toolCalls} />}
           {notes.length > 0 && (
             /* The monologue, tucked (spec 139 §A): a settled turn's narration
                leaves the bubble and lives here, in the same muted ruled style
@@ -215,7 +239,7 @@ export function ThinkingSection({
               ))}
             </div>
           )}
-        </div>
+        </FollowPanel>
       )}
     </div>
   );

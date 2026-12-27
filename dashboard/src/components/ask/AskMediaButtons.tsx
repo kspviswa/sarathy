@@ -105,30 +105,29 @@ export function AskMediaButtons({ turn, turns, threadId, onMediaLoaded }: AskMed
   const imagesLabel = imagesLoading
     ? "Searching images…"
     : imagesLoaded
-      ? `Images · ${state.images?.items.length ?? 0}`
+      ? `${state.images?.items.length ?? 0} images`
       : "Search images";
   const videosLabel = videosLoading
     ? "Searching videos…"
     : videosLoaded
-      ? `Videos · ${state.videos?.items.length ?? 0}`
+      ? `${state.videos?.items.length ?? 0} videos`
       : "Search videos";
 
   const mediaButtonClass = cn(
-    "flex h-9 items-center gap-2 rounded-md px-3 text-xs font-medium transition-colors hover:bg-accent",
+    "flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
   );
 
   return (
     <div className="flex flex-col gap-2" data-testid="ask-media-buttons">
-      <div className="flex items-center gap-2">
+      <div className="-ml-2 flex items-center gap-1">
         <button
           type="button"
           data-testid="ask-media-images-btn"
           disabled={imagesLoading}
           onClick={() => void fetchMedia("images")}
-          aria-pressed={imagesLoaded}
+          title={imagesLoaded ? "Search images again" : undefined}
           className={cn(
             mediaButtonClass,
-            imagesLoaded && !imagesLoading && "bg-accent text-foreground",
             imagesLoading && "opacity-70",
           )}
         >
@@ -140,10 +139,9 @@ export function AskMediaButtons({ turn, turns, threadId, onMediaLoaded }: AskMed
           data-testid="ask-media-videos-btn"
           disabled={videosLoading}
           onClick={() => void fetchMedia("videos")}
-          aria-pressed={videosLoaded}
+          title={videosLoaded ? "Search videos again" : undefined}
           className={cn(
             mediaButtonClass,
-            videosLoaded && !videosLoading && "bg-accent text-foreground",
             videosLoading && "opacity-70",
           )}
         >

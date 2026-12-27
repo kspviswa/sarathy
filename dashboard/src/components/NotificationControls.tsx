@@ -115,7 +115,7 @@ export function NotificationControls({
 
   return (
     <div
-      className={cn("flex items-center gap-2", className)}
+      className={cn("flex items-center", className)}
       data-testid="notification-controls"
       data-resolved={resolved ? "true" : "false"}
       data-enabled={isOn ? "true" : "false"}

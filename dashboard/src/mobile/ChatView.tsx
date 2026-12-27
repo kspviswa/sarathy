@@ -4,7 +4,7 @@ import {
   Loader2,
   Mic,
   Paperclip,
-  Plus,
+  SquarePen,
   Send,
   Square,
   X,
@@ -24,7 +24,6 @@ import { toast } from "sonner";
 
 import { Logo } from "@/components/logo";
 import {
-  ChatFontScaleControl,
   useChatFontScale,
 } from "@/components/ChatFontScaleControl";
 import { MediaAttachments } from "@/components/ChatMedia";
@@ -44,6 +43,13 @@ import { SessionDriftBanner } from "@/components/SessionDriftBanner";
 import { useChatScroll } from "@/lib/useChatScroll";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  COMPOSER_TEXT,
+  ComposerBox,
+  FormatToggle,
+} from "@/components/ComposerBox";
+import { useComposerFormat } from "@/lib/composerFormatOpen";
+import { SectionToolbar } from "@/components/SectionToolbar";
 import { AutomaticTurn } from "@/components/AutomaticTurn";
 import { LiveStatus } from "@/components/LiveStatus";
 import { SlashAutocomplete } from "@/components/CommandPalette";
@@ -149,14 +155,8 @@ export function ChatView({
   showScrollbar?: boolean;
 }) {
   const [input, setInput] = useState("");
-  const [composerPreview, setComposerPreview] = useState(false);
-  const {
-    scale: chatFontScale,
-    increase: increaseFont,
-    decrease: decreaseFont,
-    reset: resetFont,
-    style: chatFontStyle,
-  } = useChatFontScale();
+  const { formatOpen, toggleFormat, composerPreview, setComposerPreview } = useComposerFormat();
+  const { style: chatFontStyle } = useChatFontScale();
   const [pendingMedia, setPendingMedia] = useState<PendingMedia[]>([]);
   const [quoteChips, setQuoteChips] = useState<QuoteChip[]>([]);
   // Reply-to-message (parity with the desktop ChatView's `replyToMsg`): the
@@ -428,51 +428,38 @@ export function ChatView({
       data-chat-scale=""
       style={chatFontStyle}
     >
-      <div className="flex items-center justify-between px-4 py-3">
-        <div className="flex min-w-0 items-center gap-1">
-          {onOpenSessions && (
-            <button
-              type="button"
-              onClick={onOpenSessions}
-              aria-label="Sessions"
-              title="Sessions"
-              data-testid="mobile-sessions-drawer-toggle"
-              className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <History className="size-5" />
-            </button>
-          )}
-          <h1 className="truncate text-base font-semibold">Chat</h1>
-        </div>
-        <div className="flex items-center gap-1">
-          <ChatFontScaleControl
-            scale={chatFontScale}
-            onIncrease={increaseFont}
-            onDecrease={decreaseFont}
-            onReset={resetFont}
-            compact
-          />
-          {streaming && (
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() => void onStop()}
-              title="Stop"
-            >
-              <Square className="size-4" />
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onNewChat}
-            title="New chat"
-          >
-            <Plus className="size-5" />
-            <span className="hidden">New chat</span>
+      <SectionToolbar
+        barClassName="flex items-center justify-end border-b px-2 py-1"
+        testId="chat-toolbar"
+      >
+        {streaming && (
+          <Button variant="destructive" size="sm" onClick={() => void onStop()} title="Stop">
+            <Square className="size-4" />
           </Button>
-        </div>
-      </div>
+        )}
+        {onOpenSessions && (
+          <button
+            type="button"
+            onClick={onOpenSessions}
+            aria-label="Sessions"
+            title="Sessions"
+            data-testid="mobile-sessions-drawer-toggle"
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <History className="size-[1.125rem]" />
+          </button>
+        )}
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-9 text-muted-foreground hover:text-foreground"
+          onClick={onNewChat}
+          title="New chat"
+          aria-label="New chat"
+        >
+          <SquarePen className="size-[1.125rem]" />
+        </Button>
+      </SectionToolbar>
 
       {/* Cache/disk drift for this session — advisory, operator decides. */}
       <SessionDriftBanner sessionKey={sessionKey} />
@@ -490,7 +477,7 @@ export function ChatView({
         >
           <div
             ref={messageListRef}
-            className="flex w-full flex-col gap-3"
+            className="flex w-full flex-col gap-5 pt-2"
             data-testid="mobile-message-list"
           >
             {/* When leadingIndex is 0 and there are messages, the map below
@@ -551,7 +538,7 @@ export function ChatView({
         </div>
       </div>
 
-      <div className="safe-bottom border-t bg-background/95 px-3 pb-2 pt-2 backdrop-blur">
+      <div className="safe-bottom bg-background px-3 pb-2 pt-1">
         {/* Visually hidden but RENDERED (not display:none): iOS Safari ignores
           programmatic .click() on a display:none file input, so the attach
           button silently does nothing there. sr-only keeps it clickable. */}
@@ -589,35 +576,6 @@ export function ChatView({
             </button>
           </div>
         )}
-        {pendingMedia.length > 0 && (
-          <div className="mb-2 flex flex-wrap gap-2">
-            {pendingMedia.map((pm) => (
-              <div
-                key={pm.id}
-                className="relative flex items-center gap-2 rounded-lg border border-border bg-card px-2 py-1.5 text-xs"
-              >
-                {pm.preview ? (
-                  <img
-                    src={pm.preview}
-                    alt=""
-                    className="size-10 rounded object-cover"
-                  />
-                ) : (
-                  <span className="flex size-10 items-center justify-center rounded bg-muted text-[10px] text-muted-foreground">
-                    {pm.file.name.slice(0, 4)}
-                  </span>
-                )}
-                <span className="max-w-[80px] truncate">{pm.file.name}</span>
-                <button
-                  onClick={() => removePending(pm.id)}
-                  className="text-muted-foreground"
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
         <div className="relative">
           <SlashAutocomplete
             input={input}
@@ -639,7 +597,38 @@ export function ChatView({
 
               Desktop and iPad are untouched: they render ChatView from
               views/, never this component. */}
-          <div className="flex flex-col gap-1.5">
+          <ComposerBox>
+            {pendingMedia.length > 0 && (
+              <div className="flex flex-wrap gap-2 px-3 pt-3">
+                {pendingMedia.map((pm) => (
+                  <div
+                    key={pm.id}
+                    className="relative flex items-center gap-2 rounded-xl bg-foreground/5 py-1.5 pl-1.5 pr-2.5 text-xs"
+                  >
+                    {pm.preview ? (
+                      <img
+                        src={pm.preview}
+                        alt=""
+                        className="size-10 rounded-lg object-cover"
+                      />
+                    ) : (
+                      <span className="flex size-10 items-center justify-center rounded bg-muted text-[10px] text-muted-foreground">
+                        {pm.file.name.slice(0, 4)}
+                      </span>
+                    )}
+                    <span className="max-w-[80px] truncate">{pm.file.name}</span>
+                    <button
+                      onClick={() => removePending(pm.id)}
+                      aria-label={`Remove ${pm.file.name}`}
+                      className="-mr-1 flex size-8 items-center justify-center text-muted-foreground"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            {formatOpen ? (
             <ComposerFormatToolbar
               value={input}
               onChange={setInput}
@@ -647,6 +636,7 @@ export function ChatView({
               preview={composerPreview}
               onPreviewChange={setComposerPreview}
             />
+            ) : null}
             {composerPreview ? (
               <ComposerMarkdownPreview content={input} />
             ) : (
@@ -684,11 +674,8 @@ export function ChatView({
                     }
                   }
                 }}
-                placeholder="Message Sarathy…"
-                /* Same accent + symmetric vertical padding as desktop (spec
-                   135 §B): the input and the send button light up together, and
-                   the first line starts where the controls do. */
-                className="w-full !min-h-16 max-h-[200px] resize-none overflow-y-auto rounded-lg px-3.5 py-3 text-base focus-visible:border-primary/40 focus-visible:ring-primary/40"
+                placeholder="Message Sarathy"
+                className={cn(COMPOSER_TEXT, "w-full !min-h-16 max-h-[200px] text-base")}
                 rows={1}
                 aria-label="Message input"
                 data-testid="mobile-composer-input"
@@ -701,7 +688,7 @@ export function ChatView({
                 which is what made the row look unresolved. Footprint stays
                 44px here (spec 126 §F touch target); desktop is 36px. */}
             <div
-              className="flex items-center justify-between gap-2"
+              className="flex items-center justify-between gap-2 px-1.5 pb-1.5"
               data-testid="mobile-composer-actions"
             >
               <div className="flex items-center gap-0.5">
@@ -728,6 +715,7 @@ export function ChatView({
                     <Mic className="size-5" />
                   )}
                 </Button>
+                <FormatToggle open={formatOpen} onToggle={toggleFormat} className="size-11" />
               </div>
               <Button
                 size="icon"
@@ -742,7 +730,7 @@ export function ChatView({
                 <Send className="size-5" />
               </Button>
             </div>
-          </div>
+          </ComposerBox>
         </div>
         <UsageFooter
           sessionKey={sessionKey}
@@ -887,20 +875,21 @@ function MobileMessage({
 
   return (
     <div
-      className={cn("flex w-full", isUser ? "justify-end" : "justify-start")}
+      className={cn("group flex w-full flex-col", isUser ? "items-end" : "items-start")}
       /* Same row testids as desktop MessageRow, so a parity assertion (and any
          e2e selector) works against either SPA (spec 135 §A). */
       data-testid={isUser ? "message-row-user" : "message-row-assistant"}
     >
       <div
         className={cn(
-          "group max-w-[88%] rounded-2xl px-4 py-2.5 text-base leading-relaxed",
+          "min-w-0 text-base leading-relaxed",
           hasWideBlock && "w-full",
           isUser
-            ? "bg-primary text-primary-foreground"
+            ? "max-w-[82%] rounded-[1.25rem] bg-primary px-4 py-2.5 text-primary-foreground"
             : isNotice
-              ? "border border-dashed border-border bg-muted/40 py-2 text-[13px] text-muted-foreground"
-              : "border border-border bg-card",
+              ? "max-w-[88%] rounded-2xl bg-foreground/5 px-4 py-2 text-[13px] text-muted-foreground"
+              : // An answer is the page, not a card on it.
+                "max-w-full",
         )}
         data-testid={isNotice ? "command-notice" : undefined}
         data-chat-body=""
@@ -983,20 +972,19 @@ function MobileMessage({
             )}
           />
         )}
-        {!isNotice && (hasContent || isUser) && cleanContent && (
-          <div
-            className={cn("mt-2", isUser && "flex justify-end")}
-            data-testid={isUser ? undefined : "message-reply-row"}
-          >
-            <MessageActions
-              content={cleanContent}
-              onRegenerate={!isUser ? onRegenerate : undefined}
-              onReply={onReply}
-              onPrimary={isUser}
-            />
-          </div>
-        )}
       </div>
+      {!isNotice && (hasContent || isUser) && cleanContent && (
+        <div
+          className={cn("mt-1", isUser ? "-mr-1" : "-ml-2")}
+          data-testid={isUser ? undefined : "message-reply-row"}
+        >
+          <MessageActions
+            content={cleanContent}
+            onRegenerate={!isUser ? onRegenerate : undefined}
+            onReply={onReply}
+          />
+        </div>
+      )}
     </div>
   );
 }

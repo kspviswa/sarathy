@@ -1,7 +1,6 @@
 import { Filter } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Badge } from "@/components/ui/badge";
 import { Section, SectionContent, SectionHeader, SectionTitle } from "@/components/ui/section";
 import {
   Select,
@@ -239,10 +238,8 @@ export function UsageCard() {
           </div>
         </div>
         <div className="text-sm text-muted-foreground">
-          Window: {days === 0 ? `All time (${spanDays} days)` : selectedLabel}
-          {model !== ALL_MODELS
-            ? ` · ${TruncateModelId(model, 40)}`
-            : " · all models"}
+          {days === 0 ? `All time (${spanDays} days)` : selectedLabel},{" "}
+          {model !== ALL_MODELS ? TruncateModelId(model, 40) : "all models"}
         </div>
       </SectionHeader>
       <SectionContent className="space-y-4">
@@ -299,17 +296,14 @@ export function UsageCard() {
               maxValue={sharedMax}
               className="absolute inset-0 w-full h-full"
             />
-            {/* Legend */}
-            <div className="absolute bottom-2 left-2 flex items-center gap-4 text-xs text-muted-foreground">
-              <div className="flex items-center gap-1">
-                <span className="w-3 h-0.5 bg-primary" />
-                <span>Cached</span>
-              </div>
-              <div className="flex items-center gap-1">
-                <span className="w-3 h-0.5 bg-muted-foreground/50" />
-                <span>Prompt</span>
-              </div>
-            </div>
+          </div>
+          <div className="mt-2 flex items-center gap-4 text-xs text-muted-foreground">
+            <span className="flex items-center gap-1.5">
+              <span className="h-0.5 w-3 bg-primary" /> Cached
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-0.5 w-3 bg-muted-foreground/50" /> Prompt
+            </span>
           </div>
         </div>
 
@@ -341,26 +335,17 @@ export function UsageCard() {
                       : ""
                   }`}
                 >
-                  <div className="flex items-center gap-2 min-w-0 flex-1 text-left">
-                    {/* `shrink-0` + `whitespace-nowrap` made this the one part
-                        of the row that could not yield, so on a narrow screen the
-                        badge ran past the card's edge (measured +86px on a 390px
-                        viewport). It now shrinks and wraps, and shows the model id
-                        WHOLE — truncating a model name to 40 chars hides the thing
-                        the row exists to identify (spec 142 §A). */}
-                    <Badge
-                      variant="outline"
-                      className="min-w-0 text-xs font-mono"
-                    >
-                      {m.model}
-                    </Badge>
+                  <div className="flex min-w-0 flex-1 flex-col text-left">
+                    {/* Whole and allowed to wrap: a shortened id hides the thing the row is
+                        there to identify, and a rigid one ran off a phone (spec 142 §A). */}
+                    <span className="min-w-0 break-words text-sm">{m.model}</span>
                     <span className="min-w-0 text-xs text-muted-foreground">
                       {m.provider}
                     </span>
                   </div>
                   <div className="flex items-center gap-3 text-xs text-muted-foreground shrink-0">
                     <span className="font-medium text-foreground">
-                      {m.requests} req
+                      {m.requests} requests
                     </span>
                     <span className="font-medium text-primary">
                       {m.cache_hit_pct.toFixed(1)}%

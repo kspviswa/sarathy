@@ -23,7 +23,6 @@ import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
 
 import {
-  ChatFontScaleControl,
   useChatFontScale,
 } from "@/components/ChatFontScaleControl";
 import { MediaAttachments } from "@/components/ChatMedia";
@@ -36,11 +35,19 @@ import {
   DEFAULT_SUGGESTIONS,
   type Suggestion,
 } from "@/components/GreetingState";
+import {
+  COMPOSER_TEXT,
+  ComposerBox,
+  FormatToggle,
+} from "@/components/ComposerBox";
+import { SectionToolbar } from "@/components/SectionToolbar";
+import { useComposerFormat } from "@/lib/composerFormatOpen";
+import { SEND_KEYS } from "@/lib/platform";
+import { ChatTextSize } from "@/components/ChatTextSize";
 import { AutomaticTurn } from "@/components/AutomaticTurn";
 import { LiveStatus } from "@/components/LiveStatus";
 import { MarkdownBubble } from "@/components/MarkdownBubble";
 import { MessageActions } from "@/components/MessageActions";
-import { PresenceIndicator } from "@/components/Presence";
 import { hasMermaidBlock, MermaidDiagram } from "@/lib/diagram";
 import { splitFencedBlocks } from "@/lib/fencedBlocks";
 import { automaticTurn } from "@/lib/automaticTurn";
@@ -87,7 +94,6 @@ import {
   type TurnSegment,
 } from "@/lib/transcript";
 import type { SlashCommand } from "@/lib/palette";
-import type { ReactionState } from "@/lib/reactions";
 import { UIBlock, hasOpenUIBlock } from "@/lib/uiBlocks";
 import { cn } from "@/lib/utils";
 
@@ -159,7 +165,7 @@ interface PendingMedia {
  *  to paste a stack trace without scrolling (spec §E). */
 export const COMPOSER_MIN_HEIGHT = 56;
 export const COMPOSER_MAX_HEIGHT = 480;
-export const COMPOSER_DEFAULT_HEIGHT = 96;
+export const COMPOSER_DEFAULT_HEIGHT = 72;
 export const COMPOSER_HEIGHT_KEY = "sarathy_composer_height";
 
 function clampComposerHeight(px: number): number {
@@ -275,7 +281,6 @@ export function ChatView({
   messages,
   streaming,
   loading,
-  reaction = "done",
   onSend,
   onStop,
   onNewChat,
@@ -294,7 +299,6 @@ export function ChatView({
   messages: ChatMessage[];
   streaming: boolean;
   loading?: boolean;
-  reaction?: ReactionState;
   onSend: (
     content: string,
     media?: string[],
@@ -339,7 +343,7 @@ export function ChatView({
   showScrollbar?: boolean;
 }) {
   const [input, setInput] = useState("");
-  const [composerPreview, setComposerPreview] = useState(false);
+  const { formatOpen, toggleFormat, composerPreview, setComposerPreview } = useComposerFormat();
   const {
     scale: chatFontScale,
     increase: increaseFont,
@@ -686,7 +690,7 @@ export function ChatView({
   const composer = (
     <div
       className={cn(
-        "border-t bg-background/95 px-4 pb-3 pt-1 backdrop-blur",
+        "bg-background px-4 pb-3",
         resizing && "select-none",
       )}
       data-testid="composer"
@@ -707,14 +711,13 @@ export function ChatView({
         onKeyDown={nudgeResize}
         data-testid="composer-resize-handle"
         title="Drag to resize the composer (↑/↓ for fine tuning)"
-        className="group flex h-4 w-full cursor-row-resize touch-none items-center justify-center"
+        className="group flex h-3 w-full cursor-row-resize touch-none items-center justify-center focus-visible:outline-none"
       >
         <span
           className={cn(
-            "h-1 w-12 rounded-full transition-colors",
-            resizing
-              ? "bg-primary"
-              : "bg-border group-hover:bg-muted-foreground/40",
+            // A splitter: the cursor says what it does, the grip shows on approach.
+            "h-1 w-10 rounded-full bg-muted-foreground/40 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100",
+            resizing && "bg-primary opacity-100",
           )}
         />
       </div>
@@ -725,34 +728,46 @@ export function ChatView({
           onRemove={(id) => setQuoteChips((c) => removeQuote(c, id))}
         />
 
-        {(pendingMedia.length > 0 || replyToMsg) && (
-          <div className="mb-2 flex flex-col gap-1 rounded-xl border border-border bg-muted/30 p-2">
-            {replyToMsg && (
-              <div className="flex items-start gap-2 rounded-t-xl text-xs text-muted-foreground">
-                <span className="mt-0.5 shrink-0 opacity-60">↩</span>
-                <span className="flex-1 truncate">
-                  <EmojiText text={replyToMsg.content} />
-                </span>
-                <button
-                  onClick={() => setReplyToMsg(null)}
-                  aria-label="Cancel reply"
-                >
-                  <X className="size-3" />
-                </button>
-              </div>
-            )}
+        {replyToMsg && (
+          <div className="mb-2 flex items-start gap-2 rounded-xl bg-foreground/5 px-3 py-2 text-xs text-muted-foreground">
+            <span className="mt-0.5 shrink-0 opacity-60">↩</span>
+            <span className="flex-1 truncate">
+              <EmojiText text={replyToMsg.content} />
+            </span>
+            <button
+              onClick={() => setReplyToMsg(null)}
+              aria-label="Cancel reply"
+            >
+              <X className="size-3" />
+            </button>
+          </div>
+        )}
+
+        <div className="relative">
+          <SlashAutocomplete
+            input={input}
+            commands={commands}
+            activeIndex={slashIndex}
+            onPick={(cmd) => {
+              setInput(`/${cmd.name} `);
+              setSlashIndex(0);
+              textareaRef.current?.focus();
+            }}
+          />
+
+          <ComposerBox>
             {pendingMedia.length > 0 && (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 px-3 pt-3">
                 {pendingMedia.map((pm) => (
                   <div
                     key={pm.id}
-                    className="relative flex items-center gap-2 rounded-lg border border-border bg-card px-2 py-1.5 text-xs"
+                    className="relative flex items-center gap-2 rounded-xl bg-foreground/5 py-1.5 pl-1.5 pr-2.5 text-xs"
                   >
                     {pm.preview ? (
                       <img
                         src={pm.preview}
                         alt=""
-                        className="size-10 rounded object-cover"
+                        className="size-10 rounded-lg object-cover"
                       />
                     ) : (
                       <span className="size-10 flex items-center justify-center rounded bg-muted text-[10px]">
@@ -778,39 +793,63 @@ export function ChatView({
                 ))}
               </div>
             )}
-          </div>
-        )}
+            {formatOpen ? (
+              <ComposerFormatToolbar
+                value={input}
+                onChange={setInput}
+                textareaRef={textareaRef}
+                preview={composerPreview}
+                onPreviewChange={setComposerPreview}
+              />
+            ) : null}
+            {composerPreview ? (
+              <ComposerMarkdownPreview content={input} style={{ height: composerHeight }} />
+            ) : (
+              <Textarea
+                ref={textareaRef}
+                value={input}
+                onChange={(e) => {
+                  setInput(e.target.value);
+                  if (showSlashMenu) setSlashIndex(0);
+                }}
+                onKeyDown={(e) => {
+                  // Enter inserts a newline; Ctrl/Cmd+Enter sends (existing contract).
+                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault();
+                    void send();
+                    return;
+                  }
+                  if (showSlashMenu) {
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setSlashIndex((i) => i + 1);
+                      return;
+                    }
+                    if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setSlashIndex((i) => Math.max(0, i - 1));
+                      return;
+                    }
+                    if (e.key === "Tab") {
+                      e.preventDefault();
+                      const match = commands.find(
+                        (c) => input.trim() === `/${c.name}`,
+                      );
+                      if (match) setInput(`/${match.name} `);
+                      return;
+                    }
+                  }
+                }}
+                onPaste={handlePaste}
+                placeholder="Message Sarathy"
+                style={{ height: composerHeight }}
+                data-chat-composer=""
+                className={COMPOSER_TEXT}
+                rows={1}
+              />
+            )}
 
-        <div className="relative">
-          <SlashAutocomplete
-            input={input}
-            commands={commands}
-            activeIndex={slashIndex}
-            onPick={(cmd) => {
-              setInput(`/${cmd.name} `);
-              setSlashIndex(0);
-              textareaRef.current?.focus();
-            }}
-          />
-
-          {/* Spec 175 §C: formatting toolbar + live Markdown preview. */}
-          <ComposerFormatToolbar
-            value={input}
-            onChange={setInput}
-            textareaRef={textareaRef}
-            preview={composerPreview}
-            onPreviewChange={setComposerPreview}
-          />
-
-          {/* Composer row (spec 135 §B). The three controls used to sit at
-              three different sizes — attach/mic `size-9` (36px), send
-              `Button size="icon"` = `size-10` (40px) — on an `items-end` row,
-              so the rocket was the tallest thing in the composer and read as
-              floating next to the input. All three are now 36px squares with
-              the input box's radius, ghost-clustered left with send alone on
-              the right, and they share the input's accent so the row reads as
-              one control instead of four unrelated ones. */}
-          <div className="flex items-end gap-2">
+          <div className="flex items-center gap-1 px-2 pb-2">
             <div className="flex shrink-0 items-center gap-0.5">
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -849,59 +888,16 @@ export function ChatView({
                   {isRecording ? "Stop recording" : "Record voice"}
                 </TooltipContent>
               </Tooltip>
+              <FormatToggle open={formatOpen} onToggle={toggleFormat} className="size-9" />
             </div>
-
-            {composerPreview ? (
-              <ComposerMarkdownPreview content={input} className="flex-1" />
-            ) : (
-              <Textarea
-                ref={textareaRef}
-                value={input}
-                onChange={(e) => {
-                  setInput(e.target.value);
-                  if (showSlashMenu) setSlashIndex(0);
-                }}
-                onKeyDown={(e) => {
-                  // Enter inserts a newline; Ctrl/Cmd+Enter sends (existing contract).
-                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-                    e.preventDefault();
-                    void send();
-                    return;
-                  }
-                  if (showSlashMenu) {
-                    if (e.key === "ArrowDown") {
-                      e.preventDefault();
-                      setSlashIndex((i) => i + 1);
-                      return;
-                    }
-                    if (e.key === "ArrowUp") {
-                      e.preventDefault();
-                      setSlashIndex((i) => Math.max(0, i - 1));
-                      return;
-                    }
-                    if (e.key === "Tab") {
-                      e.preventDefault();
-                      const match = commands.find(
-                        (c) => input.trim() === `/${c.name}`,
-                      );
-                      if (match) setInput(`/${match.name} `);
-                      return;
-                    }
-                  }
-                }}
-                onPaste={handlePaste}
-                placeholder="Message Sarathy…  ·  Enter = newline, Ctrl+Enter = send"
-                style={{ height: composerHeight }}
-                data-chat-composer=""
-                /* Symmetric vertical padding: the first line starts where the
-                   36px controls start, whether the box holds one line or ten.
-                   The focus ring takes the send button's accent (primary), so the
-                   whole composer reads as one unit when it lights up. */
-                className="flex-1 resize-none overflow-y-auto rounded-lg px-3.5 py-3 focus-visible:border-primary/40 focus-visible:ring-primary/40"
-                rows={1}
-              />
-            )}
-
+            <div className="flex-1" />
+            {/* Enter starts a new line here, so say how to send once there is
+                something to send. */}
+            {input.trim() ? (
+              <span className="hidden px-1 text-xs text-muted-foreground sm:inline">
+                {SEND_KEYS} to send
+              </span>
+            ) : null}
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -918,9 +914,10 @@ export function ChatView({
                   <Send className="size-4" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="top">Send</TooltipContent>
+              <TooltipContent side="top">Send ({SEND_KEYS})</TooltipContent>
             </Tooltip>
           </div>
+          </ComposerBox>
         </div>
 
         <UsageFooter
@@ -969,51 +966,32 @@ export function ChatView({
         </div>
       )}
 
-      <div className="safe-top flex items-center justify-between border-b bg-background/80 px-4 py-2 backdrop-blur">
-        <div className="flex items-center gap-2">
-          <PresenceIndicator state={reaction} />
-          <div className="min-w-0">
-            <span className="block text-sm font-semibold leading-tight">
-              Sarathy
-            </span>
-            {messages.length > 0 && (
-              <span className="block truncate text-[11px] leading-tight text-muted-foreground">
-                {messages[messages.length - 1].role === "assistant"
-                  ? "ready"
-                  : "thinking…"}
-              </span>
-            )}
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <ChatFontScaleControl
-            scale={chatFontScale}
-            onIncrease={increaseFont}
-            onDecrease={decreaseFont}
-            onReset={resetFont}
-          />
-          {streaming && (
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() => void onStop()}
-              title="Stop processing"
-            >
-              <Square className="size-4" />
-              <span className="hidden sm:inline">Stop</span>
-            </Button>
-          )}
+      <SectionToolbar
+        barClassName="flex items-center justify-end gap-2 border-b px-4 py-2"
+        testId="chat-toolbar"
+      >
+        <ChatTextSize
+          scale={chatFontScale}
+          increase={increaseFont}
+          decrease={decreaseFont}
+          reset={resetFont}
+        />
+        {streaming && (
           <Button
-            variant="ghost"
+            variant="destructive"
             size="sm"
-            onClick={onNewChat}
-            title="Start a new chat"
+            onClick={() => void onStop()}
+            title="Stop processing"
           >
-            <Plus className="size-4" />
-            <span className="hidden sm:inline">New chat</span>
+            <Square className="size-4" />
+            Stop
           </Button>
-        </div>
-      </div>
+        )}
+        <Button variant="ghost" size="sm" onClick={onNewChat} title="Start a new chat">
+          <Plus className="size-4" />
+          <span className="hidden sm:inline">New chat</span>
+        </Button>
+      </SectionToolbar>
 
       {/* Cache/disk drift for this session — advisory, operator decides. */}
       {sessionKey ? <SessionDriftBanner sessionKey={sessionKey} /> : null}
@@ -1032,7 +1010,7 @@ export function ChatView({
           {/* Generous cap so wide windows use their width, still readable (spec §B). */}
           <div
             ref={messageListRef}
-            className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4"
+            className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-6"
             data-testid="message-list"
           >
             {/* When leadingIndex is 0 and there are messages, the map below
@@ -1201,20 +1179,21 @@ function MessageRow({
     <div
       className={cn(
         "group flex",
-        isUser ? "justify-end" : "justify-start",
+        isUser ? "justify-end" : "flex-col items-start",
         animate && "bubble-in",
       )}
       data-testid={isUser ? "message-row-user" : "message-row-assistant"}
     >
       <div
         className={cn(
-          "max-w-[85%] rounded-2xl px-4 text-[15px] leading-relaxed",
+          "min-w-0 text-[15px] leading-relaxed",
           hasWideBlock && "w-full",
           isUser
-            ? "bg-primary text-primary-foreground py-2"
+            ? "max-w-[75%] rounded-[1.25rem] bg-primary px-4 py-2.5 text-primary-foreground"
             : isNotice
-              ? "border border-dashed border-border bg-muted/40 py-2 text-[13px] text-muted-foreground"
-              : "border border-border bg-card text-card-foreground py-2.5",
+              ? "max-w-[85%] rounded-2xl bg-foreground/5 px-4 py-2 text-[13px] text-muted-foreground"
+              : // An answer is the page, not a card on it.
+                "max-w-[76ch]",
         )}
         data-testid={isNotice ? "command-notice" : undefined}
         data-chat-body=""
@@ -1309,25 +1288,18 @@ function MessageRow({
           />
         )}
 
-        {!isUser && !isNotice && hasContent && (
-          <div className="mt-1 -mb-1">
-            <MessageActions
-              content={cleanContent}
-              onRegenerate={onRegenerate}
-              onReply={onReply}
-            />
-          </div>
-        )}
-        {isUser && (
-          <div className="mt-0.5 flex justify-end">
-            <MessageActions
-              content={cleanContent}
-              onReply={onReply}
-              onPrimary
-            />
-          </div>
-        )}
       </div>
+      {(isUser || (!isNotice && hasContent)) && (
+        /* Outside the message: hidden buttons inside a bubble left a blank strip
+           under every one. */
+        <div className={cn(isUser ? "order-first self-end pb-1 pr-1" : "-ml-2 mt-1")}>
+          <MessageActions
+            content={cleanContent}
+            onRegenerate={isUser ? undefined : onRegenerate}
+            onReply={onReply}
+          />
+        </div>
+      )}
     </div>
   );
 }

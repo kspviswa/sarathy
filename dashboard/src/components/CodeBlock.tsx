@@ -28,40 +28,6 @@ function parseFenceInfo(info: string): { language: string; filename: string | nu
     }
   }
 
-  if (language && !filename) {
-    const extMap: Record<string, string> = {
-      js: "script.js",
-      jsx: "component.jsx",
-      ts: "file.ts",
-      tsx: "component.tsx",
-      py: "script.py",
-      rb: "script.rb",
-      go: "main.go",
-      rs: "main.rs",
-      java: "Main.java",
-      cpp: "main.cpp",
-      c: "main.c",
-      sh: "script.sh",
-      bash: "script.sh",
-      zsh: "script.zsh",
-      sql: "query.sql",
-      html: "index.html",
-      css: "styles.css",
-      json: "data.json",
-      yaml: "config.yaml",
-      yml: "config.yml",
-      toml: "config.toml",
-      md: "document.md",
-      dockerfile: "Dockerfile",
-    };
-    const lower = language.toLowerCase();
-    if (lower === "dockerfile") {
-      filename = "Dockerfile";
-    } else if (extMap[lower]) {
-      filename = extMap[lower];
-    }
-  }
-
   return { language: language.toLowerCase(), filename };
 }
 
@@ -83,16 +49,16 @@ export function CodeBlock({ children, className, onOpenFile }: CodeBlockProps) {
   }, [code]);
 
   return (
-    <div className="my-2 overflow-hidden rounded-lg border border-border bg-card">
-      <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/50 px-3 py-1.5">
+    <div className="code-block my-3 overflow-hidden rounded-xl border bg-card">
+      <div className="flex items-center justify-between gap-2 bg-foreground/[0.04] py-1 pl-3.5 pr-1.5 font-sans">
         <div className="flex items-center gap-2 min-w-0">
           {language && (
-            <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-primary uppercase">
+            <span className="shrink-0 text-xs text-muted-foreground">
               {language}
             </span>
           )}
           {filename && (
-            <span className="flex items-center gap-1 truncate font-mono text-xs text-muted-foreground">
+            <span className="flex items-center gap-1 truncate text-xs text-muted-foreground">
               <FileCode2 className="size-3 shrink-0" />
               {filename}
             </span>
@@ -131,7 +97,7 @@ export function CodeBlock({ children, className, onOpenFile }: CodeBlockProps) {
             className="h-6 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
             onClick={copyToClipboard}
           >
-            {copied ? <Check className="size-3 text-green-500" /> : <Copy className="size-3" />}
+            {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
             {copied ? "Copied" : "Copy"}
           </Button>
         </div>
@@ -142,7 +108,7 @@ export function CodeBlock({ children, className, onOpenFile }: CodeBlockProps) {
           isCollapsible && !expanded && "max-h-64",
         )}
       >
-        <pre className="p-3 text-[13px] leading-relaxed">
+        <pre className="px-3.5 py-3 text-[13px] leading-relaxed">
           <code className={cn("font-mono", className)}>
             {isCollapsible && !expanded
               ? code.split("\n").slice(0, MAX_COLLAPSE_LINES).join("\n") + "\n..."

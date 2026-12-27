@@ -86,7 +86,7 @@ export function ComposerFormatToolbar({
   return (
     <div
       className={cn(
-        "mb-1.5 flex items-center gap-0.5 overflow-x-auto",
+        "no-scrollbar flex items-center gap-0.5 overflow-x-auto border-b px-2 py-1",
         className,
       )}
       data-testid="composer-format-toolbar"
@@ -153,16 +153,19 @@ export function ComposerFormatToolbar({
 export function ComposerMarkdownPreview({
   content,
   className,
+  style,
 }: {
   content: string;
   className?: string;
+  style?: React.CSSProperties;
 }) {
   return (
     <div
       className={cn(
-        "min-h-16 max-h-[200px] overflow-y-auto rounded-lg border border-border bg-muted/30 px-3.5 py-3 text-base",
+        "min-h-16 overflow-y-auto px-4 py-3 text-base",
         className,
       )}
+      style={style}
       data-testid="composer-markdown-preview"
       data-chat-composer=""
       aria-live="polite"

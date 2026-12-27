@@ -83,28 +83,22 @@ describe.each([
   ["desktop", DesktopChatView as React.ComponentType<any>],
   ["mobile", MobileChatView as React.ComponentType<any>],
 ])("%s — live image-pipeline status (spec 134 §B)", (_name, View) => {
-  it("shows the newest pipeline phase while the turn is running", () => {
-    render(<View {...props} streaming messages={describing("🔍 Sending image to VLM…")} />);
+  it("shows the newest pipeline phase as progress, without an emoji", () => {
+    render(<View {...props} streaming messages={describing("🔍 Sending image 2/4 to VLM…")} />);
     const label = screen.getByTestId("live-status-label");
-    expect(label).toHaveTextContent("Sending image to VLM…");
-    // Standing rule (2026-10-13): the dashboard never shows a raw emoji — the
-    // leading glyph is a lucide icon whose accessible name is the emoji.
-    expect(within(label).getByRole("img", { name: "🔍" })).toBeInTheDocument();
+    expect(label).toHaveTextContent(/^Looking at image 2 of 4$/);
+    expect(within(label).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "38");
+    expect(within(label).queryByRole("img")).toBeNull();
   });
 
   it("advances the label as the pipeline advances", () => {
     const { rerender } = render(
       <View {...props} streaming messages={describing("🖼️ Preparing image…")} />,
     );
-    expect(screen.getByTestId("live-status-label")).toHaveTextContent("Preparing image…");
-    expect(
-      within(screen.getByTestId("live-status-label")).getByRole("img", { name: "🖼" }),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId("live-status-label")).toHaveTextContent("Preparing image");
 
     rerender(<View {...props} streaming messages={describing("✅ Image description received")} />);
-    const label = screen.getByTestId("live-status-label");
-    expect(label).toHaveTextContent("Image description received");
-    expect(within(label).getByRole("img", { name: "✅" })).toBeInTheDocument();
+    expect(screen.getByTestId("live-status-label")).toHaveTextContent("Looked at the image");
   });
 
   it("falls back to 'Sarathy is responding…' before the turn says anything", () => {
@@ -133,7 +127,7 @@ describe.each([
     );
     // Phase on screen AND still in the collapse — surfacing must not consume it.
     expect(screen.getByTestId("live-status-label")).toHaveTextContent(
-      "Sending image to VLM…",
+      "Looking at the image",
     );
     expect(screen.getByRole("button", { name: /thinking/i })).toBeInTheDocument();
     // Spec 135 §A: the step count moved into that one header.

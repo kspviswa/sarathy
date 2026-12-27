@@ -38,7 +38,7 @@ export function GreetingState({
 
       <div className="space-y-1.5">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          {loading ? "Loading your conversation…" : "Hey Viswa — what are we working on?"}
+          {loading ? "Loading your conversation…" : "What are we working on?"}
         </h1>
         {!loading && (
           <p className="text-sm text-muted-foreground">

@@ -761,6 +761,8 @@ function ThreadRow({
           title={`Delete ${thread.title}`}
           onClick={() => onRequestDelete(thread.id)}
           className="absolute inset-y-0 right-0 flex items-center gap-1 bg-destructive px-3 text-xs font-medium text-white"
+          // At rest its red would show through the rounded corners of the row.
+          style={{ opacity: offset ? 1 : 0 }}
         >
           <Trash2 className="size-3.5" />
           Delete

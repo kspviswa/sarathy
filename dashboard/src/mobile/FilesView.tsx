@@ -1,4 +1,4 @@
-import { ChevronRight, Eye, FileText, Folder, FolderOpen, Loader2, Pencil, Save } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, FileText, Folder, FolderOpen, Loader2, Pencil, Save } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -87,10 +87,10 @@ export function FilesView({ initialFile }: { initialFile?: string | null }) {
     return (
       <div className="flex h-full flex-col" data-testid="mobile-files">
         <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
-          <button className="text-primary" onClick={() => setPath(null)}>
-            ← Files
+          <button className="-ml-1.5 flex items-center text-primary" onClick={() => setPath(null)}>
+            <ChevronLeft className="size-5" /> Files
           </button>
-          <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate text-center text-sm font-medium">
             {path}
           </span>
           {filePreviewKind(path) !== "plain" && (
@@ -134,9 +134,6 @@ export function FilesView({ initialFile }: { initialFile?: string | null }) {
 
   return (
     <div className="flex h-full flex-col" data-testid="mobile-files">
-      <div className="border-b px-4 py-3">
-        <h1 className="text-base font-semibold">Files</h1>
-      </div>
       <div className="flex-1 overflow-y-auto p-2">
         {loadingTree ? (
           <div className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
@@ -185,7 +182,7 @@ function TreeNode({
         onClick={() => (isDir ? onToggleDir(node.path) : onOpen(node.path))}
         className={cn(
           "flex min-h-11 w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-base transition-colors",
-          !isDir && selected === node.path ? "bg-primary text-primary-foreground" : "hover:bg-accent",
+          !isDir && selected === node.path ? "bg-foreground/10 font-medium" : "active:bg-foreground/5",
         )}
         style={{ paddingLeft: `${(depth + 1) * 14}px` }}
       >

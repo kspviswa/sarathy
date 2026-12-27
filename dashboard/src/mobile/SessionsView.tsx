@@ -1,4 +1,4 @@
-import { ArrowLeft, Clock, Copy, Loader2, Lock, MessageSquareText, SquarePen } from "lucide-react";
+import { ChevronLeft, Clock, Copy, Loader2, Lock, MessageSquareText, SquarePen } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -135,7 +135,7 @@ export function SessionsView({
             className="flex items-center gap-1 text-primary"
             onClick={() => setDetail(null)}
           >
-            <ArrowLeft className="size-4" />
+            <ChevronLeft className="size-4" />
             {selectedChannel ? "Channel" : "Sessions"}
           </button>
           <span className="text-xs text-muted-foreground">Transcript</span>
@@ -177,10 +177,10 @@ export function SessionsView({
                 key={i}
                 data-testid={m.role === "user" ? "transcript-user" : "transcript-assistant"}
                 className={cn(
-                  "rounded-2xl px-4 py-2.5 text-[15px] leading-relaxed",
+                  "text-base leading-relaxed",
                   m.role === "user"
-                    ? "self-end bg-primary text-primary-foreground max-w-[88%]"
-                    : "self-start max-w-[88%] border border-border bg-card",
+                    ? "max-w-[82%] self-end rounded-[1.25rem] bg-primary px-4 py-2.5 text-primary-foreground"
+                    : "max-w-full self-start",
                 )}
               >
                 {/* Markdown on BOTH sides (job 132 §D), cleaned like the chat
@@ -203,31 +203,28 @@ export function SessionsView({
       onOpenAsk={(threadId) => onOpenAskThread?.(threadId)}
       chats={
         <div className="flex h-full flex-col">
-          <div className="flex items-center gap-2 border-b px-4 py-3">
-            {selectedDay && (
+          {/* The section is already named in the title bar; this row is the way back. */}
+          {selectedDay && (
+            <div className="flex items-center gap-1 border-b px-2 py-1.5">
               <button
-                className="flex items-center gap-1 text-primary"
+                className="flex size-9 items-center justify-center text-primary"
+                aria-label="Back"
                 data-testid="mobile-sessions-back"
                 onClick={() => {
                   if (selectedChannel) setSelectedChannel(null);
                   else setSelectedDay(null);
                 }}
               >
-                <ArrowLeft className="size-4" />
+                <ChevronLeft className="size-5" />
               </button>
-            )}
-            <h1
-              className="flex-1 text-base font-semibold"
-              data-testid="mobile-sessions-title"
-            >
-              {!selectedDay
-                ? "Sessions"
-                : selectedChannel
+              <h2 className="flex-1 text-base font-semibold" data-testid="mobile-sessions-title">
+                {selectedChannel
                   ? (dayChannels.find((c) => c.channel === selectedChannel)?.label ??
                     selectedChannel)
                   : formatDateKey(selectedDay)}
-            </h1>
-          </div>
+              </h2>
+            </div>
+          )}
 
           <div className="flex-1 overflow-y-auto p-3">
             {loadingList ? (

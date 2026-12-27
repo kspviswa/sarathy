@@ -107,14 +107,14 @@ export function ConsultSurface({
 
   const newConsult = (
     <Button
-      variant="outline"
+      variant="ghost"
       size="sm"
       data-testid="consult-new"
       onClick={() => setWizardOpen(true)}
       className="shrink-0"
     >
       <Plus className="size-4" />
-      <span className="hidden sm:inline">New consult</span>
+      New consult
     </Button>
   );
 
@@ -245,14 +245,14 @@ export function ConsultSurface({
           )}
         >
           <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
-            <span className="text-sm font-semibold">Consult threads</span>
-            {!isMobile && newConsult}
+            <span className="text-sm font-semibold">Threads</span>
+            {newConsult}
           </div>
           {list}
         </aside>
       )}
       <div data-testid="consult-main" className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {isMobile && <div className="border-b px-2 py-1">{newConsult}</div>}
+        {isMobile && selectedKey && <div className="border-b px-2 py-1">{newConsult}</div>}
         {main}
       </div>
       <ConsultWizard

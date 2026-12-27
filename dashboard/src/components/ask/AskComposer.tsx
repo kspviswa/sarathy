@@ -261,9 +261,9 @@ export function AskComposer({
     <div
       data-testid="ask-input-row"
       className={cn(
-        "rounded-2xl border border-border bg-transparent p-2 backdrop-blur",
-        "focus-within:border-primary focus-within:ring-1",
-        isMobile ? "flex flex-col gap-1" : "flex items-end gap-2",
+        "rounded-2xl border border-input bg-card transition-[border-color,box-shadow]",
+        "focus-within:border-primary/50 focus-within:ring-3 focus-within:ring-primary/15",
+        isMobile ? "flex flex-col gap-1 p-2" : "flex items-end gap-2 py-2 pl-4 pr-2",
       )}
     >
       {queryField}
@@ -275,7 +275,7 @@ export function AskComposer({
     <div
       className={cn(
         "flex flex-col gap-2",
-        isMobile ? "border-t bg-background p-3" : "border-t bg-background p-3",
+        isMobile ? "bg-background px-3 pb-2 pt-1" : "bg-background px-4 pb-3 pt-1",
       )}
       data-testid="ask-composer"
     >

@@ -1,9 +1,7 @@
 import {
   Briefcase,
-  ChevronLeft,
-  ChevronRight,
   CloudOff,
-  Command as CommandIcon,
+  Search,
   FileCode2,
   History,
   MessageSquareText,
@@ -13,13 +11,12 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { CommandPalette } from "@/components/CommandPalette";
-import { Logo } from "@/components/logo";
 import { NotificationControls } from "@/components/NotificationControls";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { ToolbarSlotContext } from "@/components/SectionToolbar";
 import { Button } from "@/components/ui/button";
 import { api, AuthError, clearToken, getToken } from "@/lib/api";
 import type { FollowUpSeed } from "@/lib/types";
@@ -44,26 +41,16 @@ import { DashboardSocket } from "@/lib/ws";
 import type { ChatMessage as ChatMessageT } from "@/views/ChatView";
 import { PairView } from "@/views/PairView";
 import { SettingsView, type SettingsSegment } from "@/views/SettingsView";
-import { cn } from "@/lib/utils";
 import { AskView } from "./AskView";
 import { ChatView } from "./ChatView";
 import { ConsultView } from "./ConsultView";
 import { FilesView } from "./FilesView";
 import { JobsView } from "./JobsView";
+import { TabBar } from "./TabBar";
 import { SessionsView } from "./SessionsView";
 import { VoiceView } from "./VoiceView";
 
-/**
- * The mobile shell carries SIX tabs (spec §A, Viswa's correction):
- * **Chat · Ask · Jobs · Settings · Sessions · Files**.
- *
- * Nothing is dropped. The bar is a horizontally scrollable strip, so the four
- * primary tabs fill the first viewport and the two secondary ones are reached
- * with the `>` affordance on the right edge.
- *
- * Config and Status merged into ONE Settings tab (spec §B) — Status is a
- * segment of the Settings surface, not a tab of its own.
- */
+/** Every section of the desktop is here too; `TabBar` decides which go under More. */
 type Tab = "chat" | "ask" | "consult" | "voice" | "jobs" | "settings" | "sessions" | "files";
 
 const TABS: { id: Tab; label: string; icon: typeof MessageSquareText }[] = [
@@ -115,15 +102,8 @@ function MobileAppInner() {
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [filesSheet, setFilesSheet] = useState<FilesSheet>({ open: false, path: null });
 
-  // The scrollable tab strip (spec §A). The strip carries EVERY tab; the
-  // `>` affordance on the right edge scrolls it to the ones that do not fit.
-  //
-  // The element is state, not just a ref: the strip is only mounted once the
-  // shell is authenticated, so the listeners have to attach when it APPEARS.
-  const [tabStrip, setTabStrip] = useState<HTMLDivElement | null>(null);
-  const tabButtonRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(false);
+  // The title bar's place for the open section's own buttons.
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
 
   // Handle token in URL (for deep links from Telegram, etc.)
   useEffect(() => {
@@ -259,87 +239,6 @@ function MobileAppInner() {
       navigateTo: (tabId) => navigate(tabId),
       onMarkAllRead: () => setUnread({}),
     });
-
-  /* ------------------------------------------------------------------ *
-   * The scrollable tab strip (spec §A)
-   *
-   * Six tabs do not fit a 390px screen, so the bar SCROLLS. The `>`
-   * affordance on the right edge scrolls it to the tabs that are off
-   * screen; once the end is reached the same control flips to `<` and
-   * scrolls back. The direction is derived from the scroll position —
-   * one button, never two.
-   * ------------------------------------------------------------------ */
-
-  /** Can the strip still scroll further right / is it scrolled off the left? */
-  const measureStrip = useCallback(() => {
-    const el = tabStrip;
-    if (!el) return;
-    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
-    setCanScrollLeft(el.scrollLeft > 0);
-  }, [tabStrip]);
-
-  // Measure on mount, on resize and on scroll (spec §A). The scroll handler
-  // is rAF-throttled so a fling does not thrash React with a state update per
-  // frame.
-  useEffect(() => {
-    const el = tabStrip;
-    if (!el) return;
-
-    let frame = 0;
-    const onScroll = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        measureStrip();
-      });
-    };
-
-    measureStrip();
-    el.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", measureStrip);
-
-    let observer: ResizeObserver | undefined;
-    if (typeof ResizeObserver !== "undefined") {
-      observer = new ResizeObserver(() => measureStrip());
-      observer.observe(el);
-    }
-
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      el.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", measureStrip);
-      observer?.disconnect();
-    };
-  }, [tabStrip, measureStrip]);
-
-  /**
-   * The ACTIVE tab always scrolls into view — by tap, by a notification
-   * frame, by a deep link or by `navigate()`. Picking Sessions from the
-   * Asks list must not leave the bar showing Chat.
-   */
-  useLayoutEffect(() => {
-    const button = tabButtonRefs.current[tab];
-    if (button && typeof button.scrollIntoView === "function") {
-      button.scrollIntoView({ inline: "nearest", block: "nearest" });
-    }
-    // The strip's geometry changed (a different tab may be wider, the window
-    // may have been resized) — re-measure so the affordance stays honest.
-    measureStrip();
-  }, [tab, tabStrip, measureStrip]);
-
-  /** The `>` / `<` affordance: scroll by ~0.7 viewport, then re-evaluate. */
-  const handleScrollTabs = useCallback(() => {
-    const el = tabStrip;
-    if (!el) return;
-    const delta = el.clientWidth * 0.7;
-    if (canScrollRight) el.scrollBy({ left: delta, behavior: "smooth" });
-    else el.scrollBy({ left: -delta, behavior: "smooth" });
-    // `scrollBy` is smooth, so the position settles a frame later; measure
-    // again straight away AND on the scroll event that follows.
-    measureStrip();
-  }, [tabStrip, canScrollRight, measureStrip]);
-
-
 
   const { enabled: notificationsEnabled, setEnabled: setNotificationsEnabled } =
     useNotificationPref();
@@ -523,22 +422,20 @@ function MobileAppInner() {
 
   return (
     <div
-      className="standalone-fix safe-top flex min-h-dvh flex-col overflow-hidden"
+      className="standalone-fix flex min-h-dvh flex-col overflow-hidden"
       data-testid="mobile-app"
     >
-      {/* Single line at every width: the brand shrinks (min-w-0 + truncate) and
-          the controls never wrap. The "Commands" label is icon-only here — on a
-          390px screen the word plus the old "Mobile" tag pushed the row onto a
-          second line. */}
+      {/* One title bar: the section's name, its own buttons, then the app's. */}
       <header
-        className="flex flex-nowrap items-center justify-between gap-2 border-b bg-background/90 px-3 py-2 backdrop-blur"
+        className="safe-top shrink-0 border-b bg-sidebar"
         data-testid="mobile-header"
       >
-        <div className="flex min-w-0 items-center gap-2">
-          <Logo size={22} />
-          <span className="truncate font-bold tracking-tight">Sarathy</span>
-        </div>
-        <div className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+        <div className="flex h-12 flex-nowrap items-center justify-between gap-2 pl-4 pr-2">
+        <h1 className="min-w-0 truncate text-[17px] font-semibold tracking-tight">
+          {TABS.find((t) => t.id === tab)?.label}
+        </h1>
+        <div className="flex shrink-0 items-center text-xs text-muted-foreground">
+          <div ref={setToolbarSlot} className="flex items-center" />
           <button
             onClick={() => setPaletteOpen(true)}
             className="inline-flex size-9 items-center justify-center rounded-lg transition-colors hover:bg-accent hover:text-foreground"
@@ -546,7 +443,7 @@ function MobileAppInner() {
             title="Commands"
             data-testid="mobile-commands-trigger"
           >
-            <CommandIcon className="size-4" />
+            <Search className="size-[1.125rem]" />
           </button>
           <NotificationControls
             enabled={notificationsEnabled}
@@ -561,12 +458,13 @@ function MobileAppInner() {
             onReply={(n) => void handleNotificationReply(n)}
             onNavigate={(tabId) => navigate(tabId)}
           />
-          <ThemeToggle compact />
+        </div>
         </div>
       </header>
 
       {/* `key` re-mounts the content area per tab so the entry transition
           (job 132 §E) runs on every switch, not only the first paint. */}
+      <ToolbarSlotContext.Provider value={toolbarSlot}>
       <main key={tab} className="section-in min-h-0 flex-1 overflow-y-auto">
         {tab === "chat" && (
           <>
@@ -599,11 +497,13 @@ function MobileAppInner() {
         )}
         {tab === "ask" && <AskView />}
         {tab === "consult" && (
-            <ConsultView
-              initialThreadKey={consultThreadKey}
-              onOpenFiles={(path) => setFilesSheet({ open: true, path })}
-              socket={socket}
-            />
+            <ToolbarSlotContext.Provider value={null}>
+              <ConsultView
+                initialThreadKey={consultThreadKey}
+                onOpenFiles={(path) => setFilesSheet({ open: true, path })}
+                socket={socket}
+              />
+            </ToolbarSlotContext.Provider>
         )}
         {tab === "voice" && <VoiceView onNavPhaseChange={setVoiceNavPhase} />}
         {tab === "jobs" && <JobsView />}
@@ -629,6 +529,7 @@ function MobileAppInner() {
           />
         )}
       </main>
+      </ToolbarSlotContext.Provider>
 
       {/* ------------------------------------------------- Sessions drawer */}
       {sessionsOpen && (
@@ -691,93 +592,13 @@ function MobileAppInner() {
         </div>
       )}
 
-      {/* ------------------------------------------------------------ tab bar
-          A horizontally scrollable strip carrying EVERY tab (spec §A).
-          Six tabs do not fit a phone, so the bar scrolls instead of dropping
-          anything; the `>` affordance on the right edge reveals the rest. */}
-      <nav
-        className={cn(
-          "safe-bottom relative flex shrink-0 items-stretch border-t bg-background px-1 pb-2",
-          navShake && "nav-shake motion-reduce:animate-none",
-        )}
-        data-testid="mobile-tabbar"
-      >
-        <div
-          ref={setTabStrip}
-          className="no-scrollbar flex flex-nowrap items-stretch overflow-x-auto scroll-smooth [-webkit-overflow-scrolling:touch]"
-          data-testid="mobile-tabbar-scroll"
-        >
-          {TABS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              ref={(el) => {
-                tabButtonRefs.current[id] = el;
-              }}
-              aria-label={label}
-              aria-current={tab === id ? "page" : undefined}
-              onClick={() => setTabAllowed(id)}
-              /* Job 132 §E: the selected tab eases into place (the icon
-               scales, the label fades up); reduced-motion aware.
-               The min-width keeps a label from being squeezed — and it is
-               what makes the FIRST viewport hold exactly the four primary
-               tabs on a 390px screen. */
-              className={cn(
-                "relative flex min-w-[5.75rem] flex-col items-center gap-0.5 rounded-lg px-1 py-2 transition-colors duration-200 ease-out motion-reduce:transition-none",
-                tab === id ? "text-primary" : "text-muted-foreground",
-              )}
-              data-testid={`mobile-tab-${id}`}
-            >
-              <span className="relative">
-                {unread[id] ? (
-                  <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground">
-                    {unread[id]}
-                  </span>
-                ) : null}
-                <Icon
-                  className={cn(
-                    "size-6 transition-transform duration-200 ease-out motion-reduce:transition-none",
-                    tab === id && "scale-110",
-                  )}
-                />
-              </span>
-              <span
-                className={cn(
-                  "text-[10px] font-medium transition-opacity duration-200 ease-out motion-reduce:transition-none",
-                  tab === id ? "opacity-100" : "opacity-70",
-                )}
-              >
-                {label}
-              </span>
-            </button>
-          ))}
-          {/* Trailing spacer: it lets the LAST tab scroll clear of the
-              affordance, so no tab is ever stranded under the chevron. */}
-          <div className="w-10 shrink-0" aria-hidden="true" />
-        </div>
-
-        {/* The overflow affordance: ONE button, direction derived from the
-            scroll position. `>` while there is more to the right, `<` once the
-            end is reached, gone when there is nothing to scroll. The gradient
-            fade keeps the labels from colliding with it. */}
-        {(canScrollRight || canScrollLeft) && (
-          <button
-            type="button"
-            aria-label={canScrollRight ? "Scroll tabs right" : "Scroll tabs left"}
-            title={canScrollRight ? "Scroll tabs right" : "Scroll tabs left"}
-            onClick={handleScrollTabs}
-            data-testid="mobile-tab-scroll"
-            className="absolute right-0 top-0 bottom-0 flex items-center bg-gradient-to-l from-background via-background/70 to-transparent pl-3"
-          >
-            <span className="flex size-6 items-center justify-center rounded-full border border-border bg-background/90 text-muted-foreground shadow-sm">
-              {canScrollRight ? (
-                <ChevronRight className="size-4" />
-              ) : (
-                <ChevronLeft className="size-4" />
-              )}
-            </span>
-          </button>
-        )}
-      </nav>
+      <TabBar
+        tabs={TABS}
+        active={tab}
+        unread={unread}
+        onSelect={setTabAllowed}
+        shake={navShake}
+      />
 
       <CommandPalette
         open={paletteOpen}

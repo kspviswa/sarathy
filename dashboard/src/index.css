@@ -28,7 +28,7 @@
   --input: oklch(0.922 0 0);
   --ring: oklch(0.541 0.231 293.031);
   /* Appearance fonts (spec 176 §C) — overridden via inline style on <html>. */
-  --app-font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji",
+  --app-font-family: -apple-system, BlinkMacSystemFont, ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji",
     "Segoe UI Emoji";
   --chat-font-family: var(--app-font-family);
   --composer-font-scale: 1;
@@ -153,6 +153,8 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-info: var(--info);
+  /* The sidebar sits a shade off the page in every palette. */
+  --color-sidebar: color-mix(in oklab, var(--secondary) 55%, var(--background));
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -195,6 +197,23 @@
   }
   ::selection {
     @apply bg-primary text-primary-foreground;
+  }
+  html {
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+  /* Controls are not text: dragging across them should not select their labels,
+     and a press should be felt at once. */
+  button,
+  label,
+  [role="tab"],
+  [role="menuitem"],
+  [role="separator"] {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  button:active:not(:disabled) {
+    opacity: 0.75;
   }
 }
 
@@ -286,46 +305,81 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+.md > :first-child {
+  margin-top: 0;
+}
+.md > :last-child {
+  margin-bottom: 0;
+}
 .md p {
-  @apply my-1.5;
+  @apply my-3;
 }
 .md h1,
 .md h2,
 .md h3,
 .md h4 {
-  @apply mt-3 mb-1.5 font-semibold text-foreground;
+  @apply mt-6 mb-2 font-semibold leading-snug text-pretty;
 }
+/* em, so headings follow the reading size the person picked. */
 .md h1 {
-  @apply text-lg;
+  font-size: 1.4em;
 }
 .md h2 {
-  @apply text-base;
+  font-size: 1.2em;
+}
+.md h3 {
+  font-size: 1.07em;
 }
 .md ul {
-  @apply my-1.5 list-disc pl-5;
+  @apply my-3 list-disc pl-6;
 }
 .md ol {
-  @apply my-1.5 list-decimal pl-5;
+  @apply my-3 list-decimal pl-6;
 }
 .md li {
-  @apply my-0.5;
+  @apply my-1.5 pl-0.5;
+}
+.md li::marker {
+  color: color-mix(in oklab, currentColor 55%, transparent);
+}
+.md li > ul,
+.md li > ol,
+.md li > p {
+  @apply my-1.5;
 }
 .md a {
   @apply text-primary underline underline-offset-2;
+  text-decoration-color: color-mix(in oklab, currentColor 40%, transparent);
+}
+.md a:hover {
+  text-decoration-color: currentColor;
 }
 .md blockquote {
-  @apply my-2 border-l-2 border-muted-foreground/40 pl-3 text-muted-foreground;
+  @apply my-3 pl-3.5;
+  border-left: 3px solid color-mix(in oklab, currentColor 20%, transparent);
+  color: color-mix(in oklab, currentColor 75%, transparent);
 }
 .md code {
-  @apply rounded bg-muted px-1.5 py-0.5 font-mono text-[13px] text-foreground;
+  @apply rounded-[5px] px-[0.35em] py-[0.12em] font-mono;
+  font-size: 0.88em;
+  background: color-mix(in oklab, currentColor 8%, transparent);
   word-break: break-word;
 }
 .md pre {
-  @apply my-2 overflow-x-auto rounded-lg bg-muted p-3;
+  @apply my-3 overflow-x-auto rounded-xl px-3.5 py-3;
+  background: color-mix(in oklab, currentColor 6%, transparent);
 }
 .md pre code {
-  @apply bg-transparent p-0 font-mono text-[13px] text-foreground;
+  @apply bg-transparent p-0 font-mono text-[13px];
   white-space: pre;
+}
+/* Markdown wraps a fenced block in its own <pre>; CodeBlock brings the frame. */
+.md pre:has(> .code-block) {
+  @apply m-0 overflow-visible rounded-none bg-transparent p-0;
+  white-space: normal;
+}
+.md .code-block pre {
+  @apply m-0 rounded-none bg-transparent;
 }
 .mermaid-svg {
   display: block;
@@ -333,16 +387,44 @@
   margin-inline: auto;
 }
 .md table {
-  @apply my-2 w-full border-collapse text-sm;
+  @apply my-3 w-max max-w-full text-[0.94em];
   display: block;
   overflow-x: auto;
+  border-collapse: collapse;
 }
 .md th,
 .md td {
-  @apply border border-border px-2 py-1 text-left;
+  @apply py-2 pr-6 text-left align-top;
+  border-bottom: 1px solid color-mix(in oklab, currentColor 14%, transparent);
+}
+.md th {
+  @apply font-semibold;
+}
+.md tbody tr:last-child td {
+  border-bottom: 0;
 }
 .md hr {
-  @apply my-3 border-border;
+  @apply my-5;
+  border-color: color-mix(in oklab, currentColor 14%, transparent);
+}
+/* The caret belongs at the end of the sentence, not on a line below it. */
+.md:has(+ .streaming-caret),
+.md:has(+ .streaming-caret) > p:last-child {
+  display: inline;
+}
+/* Reasoning and notes: the same rhythm, a step quieter. */
+.md.md-small {
+  @apply text-xs leading-6;
+}
+.md.md-small p,
+.md.md-small ul,
+.md.md-small ol {
+  @apply my-2;
+}
+/* The newest lines of a text being written: older ones fade out at the top. */
+.live-tail {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black 60%);
+  mask-image: linear-gradient(to bottom, transparent, black 60%);
 }
 .md img {
   @apply my-2 max-h-64 rounded-lg;
@@ -382,7 +464,14 @@
 .md.md-on-primary code,
 .md.md-on-primary pre,
 .md.md-on-primary pre code {
-  @apply bg-primary-foreground/15 text-inherit;
+  @apply text-inherit;
+}
+.md.md-on-primary code,
+.md.md-on-primary pre {
+  background: color-mix(in oklab, currentColor 16%, transparent);
+}
+.md.md-on-primary pre code {
+  background: transparent;
 }
 
 /* Section + bubble motion (job 132 §E).
@@ -397,19 +486,18 @@
    chat's (non-portalled) quote action bar out of viewport coordinates. `none`
    is deliberate: after 180ms the element is in its natural state, transform
    included. */
+/* A section appears in place: a page that slides in reads as a page load. */
 @keyframes section-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
 .section-in {
-  animation: section-in 180ms ease-out backwards;
+  animation: section-in 120ms ease-out backwards;
 }
 
 @keyframes bubble-in {
@@ -675,6 +763,21 @@
   }
   to {
     opacity: 1;
+  }
+}
+
+/* A sheet rises from the edge it belongs to. */
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+.sheet-in {
+  animation: sheet-in 260ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet-in {
+    animation: none;
   }
 }
 

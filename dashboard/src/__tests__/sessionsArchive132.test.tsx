@@ -242,7 +242,7 @@ describe("motion is present but reduced-motion aware (job 132 §E)", () => {
     expect(css).toContain("@keyframes bubble-in");
     // `backwards`, never `both`: a retained `transform` would make the section
     // host the containing block for the chat's non-portalled fixed quote bar.
-    expect(css).toContain("animation: section-in 180ms ease-out backwards");
+    expect(css).toContain("animation: section-in 120ms ease-out backwards");
     expect(css).toContain("animation: bubble-in 200ms ease-out backwards");
     expect(css).not.toMatch(/animation: (section|bubble)-in [^;]*\bboth\b/);
     expect(css).toMatch(

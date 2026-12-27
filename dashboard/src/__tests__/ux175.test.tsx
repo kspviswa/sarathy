@@ -255,17 +255,19 @@ describe("spec 175 §H — Research Progress bounded + bottom collapse", () => {
     reasoning: `Step ${i}`,
   }));
 
-  it("bounds the expanded list, keeps sticky header classes, and collapses from the bottom", () => {
+  it("bounds the expanded list and collapses from the bottom", () => {
+    // jsdom has no layout: a list taller than its panel is what shows the button.
+    const tall = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(900);
     render(<AskResearchProgress steps={steps} streaming={false} />);
     fireEvent.click(screen.getByTestId("ask-steps-toggle"));
     const list = screen.getByTestId("ask-step-list");
-    expect(list.className).toMatch(/max-h-\[60vh]/);
+    expect(list.className).toMatch(/max-h-\[50vh]/);
     expect(list.className).toMatch(/overflow-y-auto/);
-    expect(screen.getByTestId("ask-steps-toggle").className).toMatch(/sticky/);
     expect(screen.getByTestId("ask-steps")).toHaveAttribute("data-expanded", "true");
 
-    fireEvent.click(screen.getByTestId("ask-steps-collapse-bottom"));
+    fireEvent.click(screen.getByTestId("follow-panel-collapse"));
     expect(screen.getByTestId("ask-steps")).toHaveAttribute("data-expanded", "false");
     expect(screen.queryByTestId("ask-step-list")).not.toBeInTheDocument();
+    tall.mockRestore();
   });
 });

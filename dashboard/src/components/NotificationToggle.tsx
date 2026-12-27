@@ -1,6 +1,5 @@
-import { BellRing } from "lucide-react";
+import { BellOff, BellRing } from "lucide-react";
 
-import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
 /**
@@ -25,24 +24,22 @@ export function NotificationToggle({
   className?: string;
 }) {
   return (
-    <div
-      className={cn("inline-flex items-center gap-1.5", className)}
-      data-checked={checked ? "true" : "false"}
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label="Enable notifications"
+      title={checked ? "Notifications are on" : "Notifications are off"}
+      disabled={disabled}
+      onClick={() => onCheckedChange(!checked)}
+      data-state={checked ? "checked" : "unchecked"}
+      data-testid="notifications-toggle"
+      className={cn(
+        "inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50",
+        className,
+      )}
     >
-      <BellRing
-        className="size-3.5 shrink-0 text-muted-foreground"
-        aria-hidden="true"
-      />
-      <span className="hidden select-none whitespace-nowrap text-xs text-muted-foreground lg:inline">
-        Notifications
-      </span>
-      <Switch
-        checked={checked}
-        onCheckedChange={onCheckedChange}
-        disabled={disabled}
-        aria-label="Enable notifications"
-        data-testid="notifications-toggle"
-      />
-    </div>
+      {checked ? <BellRing className="size-[1.125rem]" /> : <BellOff className="size-[1.125rem]" />}
+    </button>
   );
 }

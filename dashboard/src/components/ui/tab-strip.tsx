@@ -3,8 +3,8 @@ import { useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * The switch at the top of Settings and Sessions. The accent colour is kept for
- * the page's main action, so the open tab is marked by weight and an underline.
+ * The switch at the top of Settings and Sessions: a segmented control, as on a Mac
+ * or an iPhone. The accent colour is kept for the page's main action.
  */
 export function TabStrip<T extends string>({
   tabs,
@@ -30,11 +30,14 @@ export function TabStrip<T extends string>({
 
   return (
     <div
-      className="no-scrollbar flex shrink-0 gap-5 overflow-x-auto border-b px-4"
-      role="tablist"
-      aria-label={label}
+      className="no-scrollbar shrink-0 overflow-x-auto px-4 py-2.5"
       data-testid={testId}
     >
+      <div
+        role="tablist"
+        aria-label={label}
+        className="inline-flex min-w-max rounded-lg bg-foreground/[0.07] p-0.5"
+      >
       {tabs.map((tab) => {
         const selected = tab.id === active;
         return (
@@ -47,16 +50,17 @@ export function TabStrip<T extends string>({
             onClick={() => onSelect(tab.id)}
             data-testid={tabTestId(tab.id)}
             className={cn(
-              "h-11 shrink-0 border-b-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              "h-8 shrink-0 rounded-[7px] px-3.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:h-7",
               selected
-                ? "border-foreground font-semibold text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
+                ? "bg-card font-medium text-foreground shadow-sm dark:bg-foreground/15"
+                : "text-muted-foreground hover:text-foreground",
             )}
           >
             {tab.label}
           </button>
         );
       })}
+      </div>
     </div>
   );
 }

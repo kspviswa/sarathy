@@ -2,7 +2,6 @@ import {
   AlertTriangle,
   BookOpen,
   Brain,
-  ChevronDown,
   ChevronRight,
   FileText,
   RefreshCw,
@@ -11,6 +10,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import { FollowPanel, LiveTail } from "@/components/LiveTail";
 import type { AskStep } from "@/lib/ask";
 import { cn } from "@/lib/utils";
 
@@ -19,8 +19,8 @@ import { cn } from "@/lib/utils";
  * the dashboard's theme tokens.
  *
  * Spec 175 §H: when expanded the step list scrolls inside a bounded panel
- * (`max-h-[60vh]`), the toggle header stays sticky, and a collapse control at
- * the bottom means a reader who scrolled to the end never has to scroll back.
+ * (`FollowPanel`, shared with Chat) whose button closes it from anywhere, so a
+ * reader who scrolled to the end never has to scroll back.
  */
 
 /** The icon of one step. */
@@ -148,6 +148,8 @@ export function AskResearchProgress({
 
   const label = `Research Progress (${steps.length} ${steps.length === 1 ? "step" : "steps"})`;
   const collapse = () => setExpanded(false);
+  const last = steps[steps.length - 1];
+  const current = stepTitle(last, streaming);
 
   const toggleButton = (
     <button
@@ -157,36 +159,41 @@ export function AskResearchProgress({
       aria-label={label}
       data-testid="ask-steps-toggle"
       className={cn(
-        "sticky top-0 z-10 flex w-full items-center justify-between gap-2 bg-card px-3 py-2 text-left transition-colors hover:bg-accent/50",
-        expanded && "border-b border-border",
+        "flex w-full items-center gap-2 rounded-md py-1.5 text-left text-muted-foreground transition-colors hover:text-foreground",
       )}
     >
-      <span className="flex min-w-0 items-center gap-2">
-        <Brain className="size-4 shrink-0" />
-        <span className="truncate text-sm font-medium" data-testid="ask-steps-label">
-          {label}
-        </span>
+      <ChevronRight
+        className={cn("size-3.5 shrink-0 transition-transform duration-200", expanded && "rotate-90")}
+      />
+      <span
+        className={cn("truncate text-sm font-medium", streaming && "thinking-shimmer")}
+        data-testid="ask-steps-label"
+      >
+        {streaming ? current : label}
       </span>
-      {expanded ? (
-        <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
-      ) : (
-        <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-      )}
     </button>
   );
 
   return (
     <div
-      className="overflow-hidden rounded-lg border bg-card"
       data-testid="ask-steps"
       data-expanded={expanded ? "true" : "false"}
     >
       {toggleButton}
 
+      {streaming && !expanded && last.kind === "reasoning" && (
+        <div className="pl-[1.375rem]">
+          <LiveTail text={last.reasoning} onOpen={() => setExpanded(true)} />
+        </div>
+      )}
+
       {expanded && (
-        <div
-          className="max-h-[60vh] space-y-2 overflow-y-auto overscroll-contain p-3"
-          data-testid="ask-step-list"
+        <FollowPanel
+          live={streaming}
+          follow={`${steps.length}/${last.kind === "reasoning" ? last.reasoning.length : 0}`}
+          onCollapse={collapse}
+          className="space-y-2 py-2 pl-1"
+          testId="ask-step-list"
         >
           {steps.map((step, index) => {
             const isLastStep = index === steps.length - 1;
@@ -216,16 +223,7 @@ export function AskResearchProgress({
             );
           })}
 
-          <button
-            type="button"
-            onClick={collapse}
-            data-testid="ask-steps-collapse-bottom"
-            className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            <ChevronRight className="size-3.5 rotate-[-90deg]" />
-            Collapse
-          </button>
-        </div>
+        </FollowPanel>
       )}
     </div>
   );

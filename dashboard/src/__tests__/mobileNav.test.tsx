@@ -122,81 +122,39 @@ vi.mock("@/lib/useNotificationPref", () => ({
 import MobileApp from "@/mobile/App";
 import { toSection } from "@/lib/navigation";
 
-/**
- * The mobile shell after job 146 Run 2 §A.
- *
- * Viswa's correction: *"I expect the tabs to horizontally scroll with more or
- * '>' on the tab bar. I didn't ask you to drop anything."*
- *
- * So the bar carries SIX tabs — Chat · Ask · Jobs · Settings · Sessions ·
- * Files — in a horizontally scrollable strip, with a `>` affordance that
- * flips to `<` at the end. Nothing is folded away.
- */
-
-/**
- * jsdom has no layout: `clientWidth` / `scrollWidth` are 0 and `scrollLeft`
- * is inert. The strip's geometry is stubbed per test so the overflow logic
- * can be exercised.
- */
-function stubStrip(
-  strip: HTMLElement,
-  metrics: { clientWidth: number; scrollWidth: number; scrollLeft?: number },
-) {
-  Object.defineProperty(strip, "clientWidth", {
-    configurable: true,
-    value: metrics.clientWidth,
-  });
-  Object.defineProperty(strip, "scrollWidth", {
-    configurable: true,
-    value: metrics.scrollWidth,
-  });
-  Object.defineProperty(strip, "scrollLeft", {
-    configurable: true,
-    writable: true,
-    value: metrics.scrollLeft ?? 0,
-  });
-}
-
-/** Let the rAF-throttled scroll handler run and React flush. */
-async function settle() {
+/** Opens More and returns its sheet. */
+async function openMore() {
+  const more = await screen.findByTestId("mobile-tab-more");
   await act(async () => {
-    await new Promise((r) => setTimeout(r, 60));
+    fireEvent.click(more);
+    await Promise.resolve();
   });
+  return screen.getByTestId("mobile-more-sheet");
 }
 
-/** jsdom does not implement `scrollIntoView`; the shell guards the call, so a
- *  stub is needed to observe it. */
-const scrollIntoView = vi.fn<(opts?: ScrollIntoViewOptions) => void>();
-
-describe("Mobile nav — six scrollable tabs, nothing dropped", () => {
+describe("Mobile nav: four tabs and More, nothing dropped", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
     nav.navigateTo = null;
-    (
-      Element.prototype as unknown as {
-        scrollIntoView: (opts?: ScrollIntoViewOptions) => void;
-      }
-    ).scrollIntoView = scrollIntoView;
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it("renders eight tabs, in the order Chat, Ask, Consult, Voice, Jobs, Settings, Sessions, Files", async () => {
+  it("reaches all eight sections, four on the bar and four behind More", async () => {
     render(<MobileApp />);
-    const strip = await screen.findByTestId("mobile-tabbar-scroll");
+    const bar = await screen.findByTestId("mobile-tabbar");
+    expect(bar.className).toContain("safe-bottom");
+    expect(
+      within(bar)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Chat", "Ask", "Consult", "Voice", "More"]);
 
-    const labels = within(strip)
-      .getAllByRole("button")
-      .map((button) => button.getAttribute("aria-label"));
-
-    expect(labels).toEqual([
-      "Chat",
-      "Ask",
-      "Consult",
-      "Voice",
+    const sheet = await openMore();
+    expect(within(sheet).getAllByRole("listitem").map((row) => row.textContent)).toEqual([
       "Jobs",
       "Settings",
       "Sessions",
@@ -204,133 +162,32 @@ describe("Mobile nav — six scrollable tabs, nothing dropped", () => {
     ]);
   });
 
-  it("the tab strip is a horizontal scroll container that never wraps", async () => {
+  it("closes the sheet without leaving the section", async () => {
     render(<MobileApp />);
-    const strip = await screen.findByTestId("mobile-tabbar-scroll");
+    await openMore();
+    fireEvent.click(screen.getByLabelText("Close more"));
+    expect(screen.queryByTestId("mobile-more-sheet")).not.toBeInTheDocument();
 
-    expect(strip.className).toContain("overflow-x-auto");
-    expect(strip.className).toContain("flex-nowrap");
-    expect(strip.className).toContain("scroll-smooth");
-    // The scrollbar stays out of sight (both engines).
-    expect(strip.className).toContain("no-scrollbar");
-    expect(strip.className).toContain("[-webkit-overflow-scrolling:touch]");
-
-    // The safe-area padding of the bar survives.
-    expect(screen.getByTestId("mobile-tabbar").className).toContain("safe-bottom");
-
-    // Every tab keeps a min-width, so a label is never squeezed.
-    for (const id of ["chat", "ask", "jobs", "settings", "sessions", "files"]) {
-      expect(screen.getByTestId(`mobile-tab-${id}`).className).toMatch(/min-w-/);
-    }
+    await openMore();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("mobile-more-sheet")).not.toBeInTheDocument();
+    expect(screen.getByTestId("mobile-tab-chat")).toHaveAttribute("aria-current", "page");
   });
 
-  it("shows the `>` affordance when the strip overflows and hides it when it does not", async () => {
+  it.each([
+    ["sessions", "mobile-sessions", "Sessions"],
+    ["files", "mobile-files", "Files"],
+  ])("opens %s from More and names it in the title bar", async (id, view, title) => {
     render(<MobileApp />);
-    const strip = await screen.findByTestId("mobile-tabbar-scroll");
-
-    // No overflow → nothing to scroll → no control.
-    stubStrip(strip, { clientWidth: 400, scrollWidth: 400 });
-    await settle();
-    expect(screen.queryByTestId("mobile-tab-scroll")).not.toBeInTheDocument();
-
-    // Overflow → the control appears, pointing right.
-    stubStrip(strip, { clientWidth: 320, scrollWidth: 640 });
-    fireEvent.scroll(strip);
-    await settle();
-
-    const control = screen.getByTestId("mobile-tab-scroll");
-    expect(control).toBeInTheDocument();
-    expect(control.getAttribute("aria-label")).toBe("Scroll tabs right");
-  });
-
-  it("the affordance flips to `<` once the strip is scrolled to the end", async () => {
-    render(<MobileApp />);
-    const strip = await screen.findByTestId("mobile-tabbar-scroll");
-
-    stubStrip(strip, { clientWidth: 320, scrollWidth: 640, scrollLeft: 0 });
-    fireEvent.scroll(strip);
-    await settle();
-    expect(
-      screen.getByTestId("mobile-tab-scroll").getAttribute("aria-label"),
-    ).toBe("Scroll tabs right");
-
-    // Scrolled to the end: there is nothing left to the right, so the same
-    // control now scrolls BACK.
-    strip.scrollLeft = 320;
-    fireEvent.scroll(strip);
-    await settle();
-
-    expect(
-      screen.getByTestId("mobile-tab-scroll").getAttribute("aria-label"),
-    ).toBe("Scroll tabs left");
-  });
-
-  it("tapping the affordance scrolls the strip by ~0.7 of a viewport", async () => {
-    render(<MobileApp />);
-    const strip = await screen.findByTestId("mobile-tabbar-scroll");
-
-    stubStrip(strip, { clientWidth: 320, scrollWidth: 640, scrollLeft: 0 });
-    fireEvent.scroll(strip);
-    await settle();
-
-    const scrolls: number[] = [];
-    strip.scrollBy = ((opts?: ScrollToOptions) => {
-      scrolls.push(Number(opts?.left ?? 0));
-    }) as Element["scrollBy"];
-
+    await openMore();
+    expect(screen.queryByTestId(view)).not.toBeInTheDocument();
     await act(async () => {
-      fireEvent.click(screen.getByTestId("mobile-tab-scroll"));
+      fireEvent.click(screen.getByTestId(`mobile-tab-${id}`));
       await Promise.resolve();
     });
-
-    expect(scrolls).toHaveLength(1);
-    expect(scrolls[0]).toBeCloseTo(320 * 0.7, 5);
-  });
-
-  it("the active tab scrolls into view when the tab changes", async () => {
-    render(<MobileApp />);
-    await screen.findByTestId("mobile-tabbar-scroll");
-
-    scrollIntoView.mockClear();
-
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("mobile-tab-files"));
-      await Promise.resolve();
-    });
-
-    expect(scrollIntoView).toHaveBeenCalled();
-    const args = scrollIntoView.mock.calls[0]?.[0];
-    expect(args?.inline).toBe("nearest");
-    expect(args?.block).toBe("nearest");
-  });
-
-  it("the Sessions tab renders the sessions view", async () => {
-    render(<MobileApp />);
-    await screen.findByTestId("mobile-tabbar-scroll");
-
-    expect(screen.queryByTestId("mobile-sessions")).not.toBeInTheDocument();
-
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("mobile-tab-sessions"));
-      await Promise.resolve();
-    });
-
-    expect(screen.getByTestId("mobile-sessions")).toBeInTheDocument();
-    expect(screen.getByTestId("mobile-sessions-title")).toHaveTextContent("Sessions");
-  });
-
-  it("the Files tab renders the files view", async () => {
-    render(<MobileApp />);
-    await screen.findByTestId("mobile-tabbar-scroll");
-
-    expect(screen.queryByTestId("mobile-files")).not.toBeInTheDocument();
-
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("mobile-tab-files"));
-      await Promise.resolve();
-    });
-
-    expect(screen.getByTestId("mobile-files")).toBeInTheDocument();
+    expect(screen.getByTestId(view)).toBeInTheDocument();
+    expect(screen.getByTestId("mobile-header")).toHaveTextContent(title);
+    expect(screen.queryByTestId("mobile-more-sheet")).not.toBeInTheDocument();
   });
 
   it("the old tab ids still land somewhere sensible", () => {
@@ -352,7 +209,7 @@ describe("Mobile nav — six scrollable tabs, nothing dropped", () => {
 
   it("a notification asking for sessions or files lands on the tab", async () => {
     render(<MobileApp />);
-    await screen.findByTestId("mobile-tabbar-scroll");
+    await screen.findByTestId("mobile-tabbar");
 
     expect(nav.navigateTo).toBeTypeOf("function");
 
@@ -373,6 +230,7 @@ describe("Mobile nav — six scrollable tabs, nothing dropped", () => {
       nav.navigateTo?.("status");
       await Promise.resolve();
     });
+    await openMore();
     expect(screen.getByTestId("mobile-tab-settings")).toHaveAttribute(
       "aria-current",
       "page",

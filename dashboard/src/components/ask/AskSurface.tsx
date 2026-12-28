@@ -1,4 +1,4 @@
-import { Sparkles } from "lucide-react";
+import { Telescope } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { useChatFontScale } from "@/components/ChatFontScaleControl";
@@ -201,9 +201,7 @@ export function AskSurface({ variant = "desktop" }: { variant?: "desktop" | "mob
           >
             <div
               ref={listRef}
-              className={`mx-auto flex w-full flex-col gap-8 ${
-                isMobile ? "p-3" : "max-w-6xl p-4"
-              }`}
+              className={`flex w-full flex-col gap-8 ${isMobile ? "p-3" : "px-6 py-6"}`}
               data-testid="ask-turns"
             >
               {turns.length === 0 ? (
@@ -211,7 +209,7 @@ export function AskSurface({ variant = "desktop" }: { variant?: "desktop" | "mob
                   className="flex flex-col items-center gap-2 py-16 text-center"
                   data-testid="ask-empty"
                 >
-                  <Sparkles className="size-6 text-muted-foreground" />
+                  <Telescope className="size-6 text-muted-foreground" />
                   <p className="text-sm font-medium">Ask anything</p>
                   <p className="max-w-sm text-xs text-muted-foreground">
                     Sarathy researches the question and writes an answer with its sources.

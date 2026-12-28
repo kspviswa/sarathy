@@ -1,8 +1,10 @@
 import {
   VOICE_CAPTURE_TIMEOUT_MS,
   VOICE_CLIENT_STT_TIMEOUT_MS,
+  VOICE_CAPTURE_RATE,
   VOICE_DEFAULT_STT,
   VOICE_DEFAULT_VOICE,
+  VOICE_PREROLL_MS,
   VOICE_STT_MODE,
   VOICE_WS_OPEN_TIMEOUT_MS,
   type VoiceSttMode,
@@ -10,7 +12,6 @@ import {
 import { playVoiceReadyChime } from "@/lib/voice/chime";
 import { VoiceCapture } from "@/lib/voice/capture";
 import { PcmPlaybackScheduler } from "@/lib/voice/pcmPlayback";
-import { commitPartial } from "@/lib/voice/transcriptAssembly";
 import { EnergyVad } from "@/lib/voice/vad";
 import { VoiceSocket } from "@/lib/voice/voiceSocket";
 import { shrutiModelUrl } from "@/lib/voice/urls";
@@ -19,22 +20,22 @@ export type VoiceUiPhase = "idle" | "preparing" | "live" | "ending";
 
 export type PrepStepStatus = "pending" | "running" | "done" | "failed";
 
+/** What is happening right now, in the order a turn goes through it. */
+export type VoiceActivity = "listening" | "hearing" | "thinking" | "speaking";
+
 export type VoiceEngineCallbacks = {
   onPhase?: (phase: VoiceUiPhase) => void;
-  onPrep?: (step: string, status: PrepStepStatus, ms?: number) => void;
-  onTranscript?: (text: string) => void;
-  onAnswer?: (delta: string) => void;
-  onSessionState?: (state: string) => void;
-  onTool?: (name: string, hint: string) => void;
-  onSpeakingLine?: (seq: number) => void;
-  onTurnDone?: () => void;
+  onPrep?: (step: string, status: PrepStepStatus) => void;
+  /** What you are saying; `final` once the sentence is complete. */
+  onHeard?: (text: string, final: boolean) => void;
+  /** Sarathy's whole answer so far. */
+  onAnswer?: (text: string) => void;
+  onActivity?: (activity: VoiceActivity) => void;
+  onTool?: (hint: string) => void;
   onError?: (message: string) => void;
-  onReady?: () => void;
 };
 
-type WhistleLike = {
-  transcribe: (audio: Float32Array, opts: { sampleRate: number }) => Promise<{ text?: string }>;
-};
+type Whistle = Awaited<ReturnType<typeof import("cactus-needle/browser").createWhistle>>;
 
 function resolveSttMode(): VoiceSttMode {
   const env = import.meta.env.VITE_SPIKE_MODE as string | undefined;
@@ -62,8 +63,20 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 }
 
+/** The browser's own names for a refused or missing microphone, in plain words. */
+export function microphoneError(error: unknown): Error {
+  const name = (error as { name?: string } | null)?.name;
+  if (name === "NotAllowedError") {
+    return new Error("Sarathy may not use the microphone. Allow it in the browser's settings for this page.");
+  }
+  if (name === "NotFoundError") return new Error("No microphone found. Connect one and start again.");
+  if (name === "NotReadableError") return new Error("Another app is using the microphone.");
+  return error instanceof Error ? error : new Error(String(error));
+}
+
 /**
- * Orchestrates socket, capture, playback, and client/server STT (spec 173).
+ * One voice conversation: microphone → gateway → speech, and back to listening
+ * (spec 173).
  */
 export class VoiceEngine {
   private socket = new VoiceSocket();
@@ -72,10 +85,13 @@ export class VoiceEngine {
   private vad = new EnergyVad();
   private callbacks: VoiceEngineCallbacks = {};
   private phase: VoiceUiPhase = "idle";
-  private committed: string[] = [];
-  private currentPartial = "";
+  /** What the gateway last said it was doing; the page adds what it hears and plays. */
+  private remote: "listening" | "thinking" = "listening";
+  private activity: VoiceActivity | null = null;
+  private preroll: Int16Array[] = [];
   private utterancePcm: Int16Array[] = [];
-  private whistle: WhistleLike | null = null;
+  private whistle: Whistle | null = null;
+  private microphone: Promise<AudioContext> | null = null;
   private sttMode = resolveSttMode();
   private unsub: (() => void)[] = [];
 
@@ -83,12 +99,13 @@ export class VoiceEngine {
     return this.phase;
   }
 
-  get sttModeName(): VoiceSttMode {
-    return this.sttMode;
-  }
-
   setCallbacks(cb: VoiceEngineCallbacks): void {
     this.callbacks = cb;
+  }
+
+  /** The sound to draw: Sarathy's voice while it speaks, yours otherwise. */
+  get analyser(): AnalyserNode | null {
+    return this.playback?.isPlaying ? this.playback.analyser : this.capture.waveformAnalyser;
   }
 
   private setPhase(next: VoiceUiPhase): void {
@@ -96,213 +113,168 @@ export class VoiceEngine {
     this.callbacks.onPhase?.(next);
   }
 
-  private pushTranscript(): void {
-    const text = [...this.committed, this.currentPartial].filter(Boolean).join(" ").trim();
-    this.callbacks.onTranscript?.(text);
+  private updateActivity(): void {
+    if (this.phase !== "live") return;
+    // The gateway finishes sending long before the last sentence has been heard.
+    const next: VoiceActivity = this.vad.isSpeaking
+      ? "hearing"
+      : this.playback?.isPlaying
+        ? "speaking"
+        : this.remote;
+    if (next === this.activity) return;
+    this.activity = next;
+    this.callbacks.onActivity?.(next);
+  }
+
+  private fail(error: unknown): void {
+    if (this.phase === "idle") return;
+    this.callbacks.onError?.(error instanceof Error ? error.message : String(error));
+    void this.teardown();
   }
 
   private wireSocket(): void {
     this.unsub.push(
+      this.socket.onClose(() => this.fail("The connection to Sarathy was lost.")),
       this.socket.onJson((frame) => {
-        const t = frame.type;
-        if (t === "prep") {
-          const step = String(frame.step ?? "");
-          const status = String(frame.status ?? "running") as PrepStepStatus;
-          const ms = typeof frame.ms === "number" ? frame.ms : undefined;
-          this.callbacks.onPrep?.(step, status, ms);
-          return;
-        }
-        if (t === "ready") {
-          void this.onReady().catch((e) => {
-            // Without this the rejection vanished (onReady was fire-and-forget)
-            // and the UI sat on "Preparing voice session…" indefinitely.
-            this.callbacks.onError?.(e instanceof Error ? e.message : String(e));
-            void this.teardown();
-          });
-          return;
-        }
-        if (t === "partial") {
-          const partial = {
-            text: String(frame.text ?? ""),
-            is_final: Boolean(frame.is_final),
-          };
-          const next = commitPartial(this.committed, partial);
-          this.committed = next.committed;
-          this.currentPartial = next.current;
-          this.pushTranscript();
-          return;
-        }
-        if (t === "text") {
-          this.callbacks.onAnswer?.(String(frame.delta ?? ""));
-          return;
-        }
-        if (t === "state") {
-          this.callbacks.onSessionState?.(String(frame.state ?? ""));
-          return;
-        }
-        if (t === "tool") {
-          this.callbacks.onTool?.(
-            String(frame.name ?? "tool"),
-            String(frame.hint ?? ""),
-          );
-          return;
-        }
-        if (t === "sentence_end") {
-          const seq = typeof frame.seq === "number" ? frame.seq : 0;
-          this.callbacks.onSpeakingLine?.(seq);
-          return;
-        }
-        if (t === "done") {
-          this.callbacks.onTurnDone?.();
-          return;
-        }
-        if (t === "error") {
-          this.callbacks.onError?.(String(frame.message ?? "Voice error"));
-          if (this.phase === "preparing") {
-            void this.teardown();
+        switch (frame.type) {
+          case "prep":
+            this.callbacks.onPrep?.(
+              String(frame.step ?? ""),
+              String(frame.status ?? "running") as PrepStepStatus,
+            );
+            return;
+          case "ready":
+            void this.onReady().catch((e) => this.fail(e));
+            return;
+          case "partial":
+            this.callbacks.onHeard?.(String(frame.text ?? ""), Boolean(frame.is_final));
+            return;
+          case "text":
+            this.callbacks.onAnswer?.(String(frame.text ?? ""));
+            return;
+          case "state":
+            this.remote = frame.state === "thinking" ? "thinking" : "listening";
+            this.updateActivity();
+            return;
+          case "tool":
+            this.remote = "thinking";
+            this.callbacks.onTool?.(String(frame.hint || frame.name || ""));
+            this.updateActivity();
+            return;
+          case "error": {
+            const message = String(frame.message ?? "Voice error");
+            if (this.phase === "preparing") this.fail(message);
+            else this.callbacks.onError?.(message);
+            return;
           }
-        }
-        if (t === "ended") {
-          void this.teardown();
+          case "ended":
+            void this.teardown();
         }
       }),
-    );
-
-    this.unsub.push(
-      this.socket.onBinary((pcm) => {
-        if (this.playback) this.playback.enqueueInt16(pcm);
-      }),
+      this.socket.onBinary((pcm) => this.playback?.enqueueInt16(pcm)),
     );
   }
 
   private async loadClientStt(): Promise<void> {
-    if (this.sttMode !== "client_stt") {
-      return;
-    }
+    if (this.sttMode !== "client_stt") return;
     const { createWhistle } = await import("cactus-needle/browser");
-    this.whistle = await createWhistle({
-      model: shrutiModelUrl(),
-      onDownloadProgress: () => {
-        /* prep frames come from the server for tts/stt */
-      },
-    });
+    this.whistle = await createWhistle({ model: shrutiModelUrl() });
   }
 
-  private waitForSocketOpen(timeoutMs: number): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const off = this.socket.onOpen(() => {
-        if (timer !== undefined) clearTimeout(timer);
-        off();
-        resolve();
-      });
-      timer = setTimeout(() => {
-        off();
-        reject(new Error(`WebSocket open timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
+  private waitForSocketOpen(): Promise<void> {
+    let off = () => {};
+    const open = new Promise<void>((resolve) => {
+      off = this.socket.onOpen(resolve);
     });
+    return withTimeout(open, VOICE_WS_OPEN_TIMEOUT_MS, "Connecting to Sarathy").finally(() => off());
   }
 
   private async onReady(): Promise<void> {
-    const ctx = await withTimeout(
-      this.capture.start(),
-      VOICE_CAPTURE_TIMEOUT_MS,
-      "Microphone setup",
-    );
-    this.playback = new PcmPlaybackScheduler(ctx);
-    this.callbacks.onReady?.();
+    const ctx = await (this.microphone ?? this.capture.start());
+    const playback = new PcmPlaybackScheduler(ctx);
+    playback.onPlaying = () => this.updateActivity();
+    this.playback = playback;
     await playVoiceReadyChime(ctx);
+    if (this.phase === "idle") return; // ended during the chime
     this.setPhase("live");
+    this.remote = "listening";
+    this.updateActivity();
 
     this.vad.setHandlers({
-      onSpeech: (ev, ts) => {
-        if (ev === "speech_start") {
-          this.socket.sendJson({ type: "speech_start", ts });
-          if (this.playback?.isPlaying) {
-            this.playback.stopAll();
-            this.socket.sendJson({ type: "stop_turn" });
-          }
-        } else {
-          this.socket.sendJson({ type: "speech_end", ts });
-          void this.finalizeUtterance();
-        }
-      },
-      onBargeIn: (ts) => {
+      onBargeIn: () => {
         this.playback?.stopAll();
-        this.socket.sendJson({ type: "speech_start", ts });
         this.socket.sendJson({ type: "stop_turn" });
       },
+      onSpeech: (ev, ts) => {
+        this.socket.sendJson({ type: ev, ts });
+        if (ev === "speech_start") {
+          for (const block of this.preroll) this.sendBlock(block);
+          this.preroll = [];
+        } else {
+          void this.finalizeUtterance();
+        }
+        this.updateActivity();
+      },
     });
-
+    const keep = Math.ceil((VOICE_PREROLL_MS / 1000) * VOICE_CAPTURE_RATE);
     this.capture.setHandlers({
       onPcm: (pcm) => {
-        this.utterancePcm.push(pcm);
-        if (this.sttMode === "server_stt") {
-          this.socket.sendPcm(pcm);
+        if (this.vad.isSpeaking) {
+          this.sendBlock(pcm);
+          return;
         }
+        this.preroll.push(pcm);
+        while (this.preroll.length * pcm.length > keep) this.preroll.shift();
       },
-      onRms: (rms) => {
-        this.vad.processRms(rms, Boolean(this.playback?.isPlaying));
-      },
+      onRms: (rms) => this.vad.processRms(rms, Boolean(this.playback?.isPlaying)),
     });
+  }
+
+  private sendBlock(pcm: Int16Array): void {
+    if (this.sttMode === "server_stt") this.socket.sendPcm(pcm);
+    else this.utterancePcm.push(pcm);
   }
 
   private pcmToFloat(chunks: Int16Array[]): Float32Array {
-    let len = 0;
-    for (const c of chunks) len += c.length;
-    const out = new Float32Array(len);
-    let off = 0;
-    for (const c of chunks) {
-      for (let i = 0; i < c.length; i += 1) {
-        out[off++] = c[i]! / 32768;
-      }
-    }
+    const out = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
+    let at = 0;
+    for (const chunk of chunks) for (const v of chunk) out[at++] = v / 32768;
     return out;
   }
 
+  /** Recognition in the browser; with the gateway's, `speech_end` says it all. */
   private async finalizeUtterance(): Promise<void> {
-    if (this.sttMode === "server_stt") {
-      this.utterancePcm = [];
-      return;
-    }
-    if (!this.whistle || this.utterancePcm.length === 0) {
-      this.utterancePcm = [];
-      return;
-    }
     const audio = this.pcmToFloat(this.utterancePcm);
     this.utterancePcm = [];
+    if (!this.whistle || audio.length === 0) return;
     try {
-      const result = await this.whistle.transcribe(audio, { sampleRate: VoiceCapture.captureRate() });
-      const text = (result?.text ?? "").trim();
-      if (!text) return;
-      const phrase = { text, is_final: true };
-      const next = commitPartial(this.committed, phrase);
-      this.committed = next.committed;
-      this.currentPartial = next.current;
-      this.pushTranscript();
-      this.socket.sendJson({ type: "partial", text, is_final: true });
-      this.socket.sendJson({ type: "utterance", text, lang: "mixed" });
+      const result = await this.whistle.transcribe({ samples: audio, sampleRate: VOICE_CAPTURE_RATE });
+      const text = result.text.trim();
+      if (text) this.socket.sendJson({ type: "partial", text, is_final: true });
     } catch (e) {
       this.callbacks.onError?.(e instanceof Error ? e.message : String(e));
     }
   }
 
+  /** Must be called from the tap itself, see `VoiceCapture.start`. */
   async activate(): Promise<void> {
     if (this.phase !== "idle") return;
     this.setPhase("preparing");
-    this.committed = [];
-    this.currentPartial = "";
+    this.activity = null;
+    this.callbacks.onPrep?.("mic", "running");
+    const microphone = withTimeout(this.capture.start(), VOICE_CAPTURE_TIMEOUT_MS, "The microphone")
+      .catch((e) => {
+        throw microphoneError(e);
+      });
+    this.microphone = microphone;
     this.wireSocket();
     this.socket.connect();
-
     try {
-      await this.waitForSocketOpen(VOICE_WS_OPEN_TIMEOUT_MS);
-      await withTimeout(
-        this.loadClientStt(),
-        VOICE_CLIENT_STT_TIMEOUT_MS,
-        "Speech model",
-      );
-
+      await Promise.all([
+        microphone.then(() => this.callbacks.onPrep?.("mic", "done")),
+        this.waitForSocketOpen(),
+        withTimeout(this.loadClientStt(), VOICE_CLIENT_STT_TIMEOUT_MS, "Speech recognition"),
+      ]);
       this.socket.sendJson({
         type: "start",
         voice: VOICE_DEFAULT_VOICE,
@@ -311,22 +283,13 @@ export class VoiceEngine {
         stt_mode: this.sttMode,
       });
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      this.callbacks.onError?.(msg);
-      await this.teardown();
-      throw e;
+      this.fail(e);
     }
   }
 
-  async cancel(): Promise<void> {
-    if (this.phase === "idle") return;
-    this.socket.sendJson({ type: "cancel", reason: "user" });
-    await this.teardown();
-  }
-
+  /** Ends the conversation, or gives up on starting one. */
   async endSession(): Promise<void> {
-    if (this.phase !== "live") return;
-    this.setPhase("ending");
+    if (this.phase === "idle") return;
     this.socket.sendJson({ type: "cancel", reason: "end_session" });
     await this.teardown();
   }
@@ -335,12 +298,15 @@ export class VoiceEngine {
     for (const u of this.unsub) u();
     this.unsub = [];
     this.whistle = null;
+    this.microphone = null;
+    this.capture.setHandlers({});
     this.playback?.stopAll();
     this.playback = null;
-    await this.capture.stop();
-    this.socket.disconnect();
     this.vad.reset();
+    this.preroll = [];
     this.utterancePcm = [];
+    this.socket.disconnect();
     this.setPhase("idle");
+    await this.capture.stop();
   }
 }

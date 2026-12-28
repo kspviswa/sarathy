@@ -161,7 +161,7 @@ describe("AskTurnCard — no media means no rail and no collapsible", () => {
     expect(screen.getByTestId("ask-media-rail")).toBeInTheDocument();
     expect(screen.getByTestId("ask-turn-content")).toBeInTheDocument();
     // Content column classes must not depend on media presence.
-    expect(screen.getByTestId("ask-turn-content").className).toMatch(/lg:max-w-3xl/);
+    expect(screen.getByTestId("ask-turn-content").className).toMatch(/lg:max-w-\[110ch\]/);
     expect(screen.queryByTestId("ask-media-collapsible-trigger")).not.toBeInTheDocument();
   });
 

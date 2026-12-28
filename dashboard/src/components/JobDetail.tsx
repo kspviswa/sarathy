@@ -1,8 +1,5 @@
-import { FileText } from "lucide-react";
-
 import { JobStatus } from "@/components/JobStatus";
-import { MarkdownBubble } from "@/components/MarkdownBubble";
-import { Collapsible } from "@/components/ui/collapsible";
+import { ReadingSection } from "@/components/ReadingSection";
 import type { JobDetailResponse, JobEvent } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -24,11 +21,11 @@ export function JobDetail({ detail }: { detail: JobDetailResponse }) {
     ["Closed", job.closed_at ? formatWhen(job.closed_at) : null],
   ];
   return (
-    <div className="flex max-w-3xl flex-col gap-8 px-4 py-5 md:px-6" data-testid="job-detail">
+    <div className="flex min-w-0 max-w-5xl flex-col gap-6 px-4 py-5 [overflow-wrap:anywhere] md:px-6" data-testid="job-detail">
       <header className="flex flex-col gap-2">
         <h2 className="text-pretty text-xl font-semibold leading-snug">{job.title}</h2>
         <JobStatus job={job} />
-        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
+        <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-sm">
           {facts
             .filter(([, value]) => value)
             .map(([label, value]) => (
@@ -40,11 +37,12 @@ export function JobDetail({ detail }: { detail: JobDetailResponse }) {
         </dl>
       </header>
 
+      {detail.spec_text ? (
+        <ReadingSection title="What was asked" content={detail.spec_text} testId="job-spec" />
+      ) : null}
+
       {detail.result_text ? (
-        <section data-testid="job-result">
-          <h3 className="mb-2 text-base font-semibold">Result</h3>
-          <MarkdownBubble content={detail.result_text} />
-        </section>
+        <ReadingSection title="Result" content={detail.result_text} defaultOpen testId="job-result" />
       ) : null}
 
       <section>
@@ -70,7 +68,7 @@ export function JobDetail({ detail }: { detail: JobDetailResponse }) {
                 {event.payload ? (
                   <details className="text-xs text-muted-foreground">
                     <summary className="cursor-pointer py-1">Details</summary>
-                    <pre className="overflow-auto rounded-lg bg-foreground/5 p-2">
+                    <pre className="whitespace-pre-wrap rounded-lg bg-foreground/5 p-2">
                       {JSON.stringify(event.payload, null, 2)}
                     </pre>
                   </details>
@@ -80,20 +78,6 @@ export function JobDetail({ detail }: { detail: JobDetailResponse }) {
           </ol>
         )}
       </section>
-
-      {detail.spec_text ? (
-        <Collapsible
-          title={
-            <span className="inline-flex items-center gap-1.5">
-              <FileText className="size-4" /> What was asked
-            </span>
-          }
-        >
-          <div data-testid="job-spec">
-            <MarkdownBubble content={detail.spec_text} />
-          </div>
-        </Collapsible>
-      ) : null}
     </div>
   );
 }

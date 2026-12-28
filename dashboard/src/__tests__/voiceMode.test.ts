@@ -89,7 +89,7 @@ describe("VoiceEngine activation failures", () => {
       onPhase: (phase) => phases.push(phase),
     });
 
-    type ReadyEngine = VoiceEngine & { onReady(): Promise<void> };
+    type ReadyEngine = { onReady(): Promise<void> };
     await (engine as unknown as ReadyEngine).onReady().catch(async (e: unknown) => {
       onError(e instanceof Error ? e.message : String(e));
       await engine.teardown();

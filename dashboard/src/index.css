@@ -394,14 +394,49 @@
 }
 .md th,
 .md td {
-  @apply py-2 pr-6 text-left align-top;
+  @apply min-w-20 py-2 pr-6 text-left align-top;
+  /* Whole words: the table scrolls sideways before a column breaks one. */
+  overflow-wrap: normal;
   border-bottom: 1px solid color-mix(in oklab, currentColor 14%, transparent);
+}
+.md td a {
+  overflow-wrap: anywhere;
 }
 .md th {
   @apply font-semibold;
 }
 .md tbody tr:last-child td {
   border-bottom: 0;
+}
+/* Tables inside rich blocks, in the same style. Doubled class: the library's
+   stylesheet loads after this one. */
+.openui-table-container.openui-table-container {
+  border: 0;
+  border-radius: 0;
+}
+.openui-table .openui-table-row.openui-table-row {
+  background: none;
+  border-bottom: 1px solid color-mix(in oklab, currentColor 14%, transparent);
+}
+.openui-table .openui-table-row.openui-table-row:last-child {
+  border-bottom: 0;
+}
+.openui-table .openui-table-head.openui-table-head,
+.openui-table .openui-table-cell.openui-table-cell {
+  min-width: 5rem;
+  max-width: 28rem;
+  overflow-wrap: normal;
+  padding: 0.5rem 1.5rem 0.5rem 0;
+  vertical-align: top;
+  white-space: normal;
+  font-variant-numeric: tabular-nums;
+}
+.openui-table .openui-table-head.openui-table-head {
+  border-bottom: 1px solid color-mix(in oklab, currentColor 14%, transparent);
+}
+.openui-table .openui-table-head .openui-table-head-label.openui-table-head-label {
+  font-weight: 600;
+  color: inherit;
 }
 .md hr {
   @apply my-5;
@@ -836,4 +871,16 @@
 }
 .emoji-icon[data-variant="info"] {
   color: var(--emoji-info);
+}
+
+/* The sidebar arriving over the page in a narrow window. */
+@media (max-width: 767.98px) and (prefers-reduced-motion: no-preference) {
+  .sidebar-in {
+    animation: sidebar-in 180ms ease-out;
+  }
+  @keyframes sidebar-in {
+    from {
+      transform: translateX(-100%);
+    }
+  }
 }

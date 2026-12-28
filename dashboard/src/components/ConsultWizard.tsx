@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Loader2, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, Loader2, UsersRound } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { PersonaBadge } from "@/components/PersonaBadge";
@@ -104,7 +104,7 @@ export function ConsultWizard({
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Sparkles className="size-4 text-primary" />
+            <UsersRound className="size-4 text-primary" />
             New consult
           </DialogTitle>
           <DialogDescription>
@@ -232,7 +232,7 @@ export function ConsultWizard({
                 disabled={dispatching}
                 onClick={() => void dispatch()}
               >
-                {dispatching ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
+                {dispatching ? <Loader2 className="size-4 animate-spin" /> : <UsersRound className="size-4" />}
                 Dispatch
               </Button>
             )}

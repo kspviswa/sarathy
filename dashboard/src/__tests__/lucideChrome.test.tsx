@@ -32,7 +32,7 @@ vi.mock("sonner", () => ({
 }));
 
 import { api } from "@/lib/api";
-import { ReactionChip, PresenceIndicator } from "@/components/Presence";
+import { ReactionChip } from "@/components/Presence";
 import { UsageFooter } from "@/components/UsageFooter";
 import { SessionsView as DesktopSessionsView } from "@/views/SessionsView";
 import { SessionsView as MobileSessionsView } from "@/mobile/SessionsView";
@@ -92,27 +92,6 @@ describe("ReactionChip — lucide icon, no emoji", () => {
     expect(screen.getByTestId("reaction-tokens")).toHaveTextContent("42 tkn");
     expectNoEmoji(container);
   });
-});
-
-describe("PresenceIndicator — lucide avatar, no emoji", () => {
-  afterEach(cleanup);
-
-  it.each(["queued", "thinking", "done", "failed"] as ReactionState[])(
-    "renders an svg avatar for %s",
-    (state) => {
-      const { container } = render(<PresenceIndicator state={state} />);
-      const avatar = screen.getByTestId("presence-avatar");
-
-      // The jar emoji is gone; an inline lucide svg stands in for it.
-      expect(iconSvgs(avatar).length).toBeGreaterThan(0);
-      expect(avatar.textContent?.trim()).toBe("");
-      expect(
-        screen.getByTestId("presence-indicator").getAttribute("data-presence"),
-      ).toBe(state);
-
-      expectNoEmoji(container);
-    },
-  );
 });
 
 describe("UsageFooter — lucide icons, no emoji", () => {

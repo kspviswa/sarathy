@@ -13,7 +13,7 @@
 
 /**
  * Icon names used by the chrome. These are `lucide-react` icon names, resolved
- * to components by the consumers (`ReactionChip` / `PresenceIndicator`) — this
+ * to components by the consumers (`ReactionChip`) — this
  * module stays free of JSX so both the desktop and mobile trees can share it.
  *
  * Emoji glyphs used to live here (hourglass / brain / wrench / check / cross);

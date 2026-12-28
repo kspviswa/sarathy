@@ -338,12 +338,11 @@ describe("Chat layout — full width bottom bar and message column", () => {
     expect(band.className).not.toMatch(/max-w-/);
   });
 
-  it("message list uses a wide cap, not the old 672px centered rail", () => {
+  it("message list uses the window, not a centered column", () => {
     render(<ChatView messages={[]} streaming={false} onSend={vi.fn()} onStop={vi.fn()} onNewChat={vi.fn()} />);
     const list = screen.getByTestId("message-list");
     expect(list.className).toContain("w-full");
-    expect(list.className).not.toContain("max-w-2xl");
-    expect(list.className).toContain("max-w-5xl");
+    expect(list.className).not.toMatch(/max-w-|mx-auto/);
   });
 });
 
@@ -421,8 +420,6 @@ describe("Left rail branding", () => {
     const branding = screen.getByTestId("rail-branding");
     expect(rail.contains(branding)).toBe(true);
     expect(branding.className).toContain("mt-auto");
-    expect(branding.className).toContain("hidden");
-    expect(branding.className).toContain("md:flex");
 
     const nav = screen.getByTestId("section-nav");
     const settings = screen.getByTestId("nav-settings");
@@ -707,5 +704,43 @@ describe("UsageFooter — live numbers", () => {
     expect(screen.queryByTestId("footer-context")).not.toBeInTheDocument();
     // Only the model/provider line may remain.
     expect(screen.getByTestId("footer-model")).toHaveTextContent("qwen3 · ollama");
+  });
+});
+
+/* ---------------------------------------------------------------- sidebar */
+
+describe("Sidebar", () => {
+  const narrowWindow = (narrow: boolean) => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (media) =>
+        ({ matches: narrow && media.includes("max-width: 767"), media, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList,
+    );
+  };
+  beforeEach(() => localStorage.removeItem("sarathy_sidebar"));
+  afterEach(() => vi.restoreAllMocks());
+
+  it("closes, stays closed after a reload, and opens again", async () => {
+    narrowWindow(false);
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "Sidebar" }));
+    expect(screen.getByTestId("left-rail").className).toContain("md:hidden");
+    cleanup();
+    await renderApp();
+    expect(screen.getByTestId("left-rail").className).toContain("md:hidden");
+    fireEvent.keyDown(window, { key: "b", metaKey: true });
+    expect(screen.getByTestId("left-rail").className).toContain("md:flex");
+  });
+
+  it("opens over a narrow window and closes once a section is picked", async () => {
+    narrowWindow(true);
+    await renderApp();
+    const button = screen.getByRole("button", { name: "Sidebar" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(button);
+    expect(screen.getByTestId("left-rail").className).toContain("max-md:flex");
+    fireEvent.click(screen.getByTestId("nav-jobs"));
+    expect(screen.queryByTestId("sidebar-scrim")).toBeNull();
+    // Closing the drawer must not close the sidebar of a wide window.
+    expect(screen.getByTestId("left-rail").className).toContain("md:flex");
   });
 });

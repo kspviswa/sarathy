@@ -1007,10 +1007,10 @@ export function ChatView({
             !showScrollbar && "no-scrollbar",
           )}
         >
-          {/* Generous cap so wide windows use their width, still readable (spec §B). */}
+          {/* The window sets the width, as in Ask; only lines of prose are capped. */}
           <div
             ref={messageListRef}
-            className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-6"
+            className="flex w-full flex-col gap-6 px-6 py-6"
             data-testid="message-list"
           >
             {/* When leadingIndex is 0 and there are messages, the map below
@@ -1193,7 +1193,7 @@ function MessageRow({
             : isNotice
               ? "max-w-[85%] rounded-2xl bg-foreground/5 px-4 py-2 text-[13px] text-muted-foreground"
               : // An answer is the page, not a card on it.
-                "max-w-[76ch]",
+                "max-w-[110ch]",
         )}
         data-testid={isNotice ? "command-notice" : undefined}
         data-chat-body=""

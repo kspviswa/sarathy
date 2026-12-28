@@ -130,11 +130,11 @@ export function AskTurnCard({
 
   return (
     <article
-      className="group flex flex-col gap-4 border-t pt-8 first:border-t-0 first:pt-0 lg:flex-row lg:justify-center lg:gap-8"
+      className="group flex flex-col gap-4 border-t pt-8 first:border-t-0 first:pt-0 lg:flex-row lg:justify-between lg:gap-10"
       data-testid="ask-turn"
     >
       <div
-        className="flex min-w-0 w-full flex-col gap-4 lg:max-w-3xl"
+        className="flex min-w-0 w-full flex-col gap-4 lg:max-w-[110ch]"
         data-testid="ask-turn-content"
       >
         {/* --------------------------------------------------------- heading */}

@@ -1,18 +1,4 @@
-import {
-  Briefcase,
-  CloudOff,
-  Command as CommandIcon,
-  FileCode2,
-  Gauge,
-  History,
-  LogOut,
-  MessageSquareText,
-  MessagesSquare,
-  Mic,
-  Search,
-  Settings,
-  Sparkles,
-} from "lucide-react";
+import { CloudOff, LogOut, PanelLeft, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -20,21 +6,16 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { DEFAULT_SUGGESTIONS } from "@/components/GreetingState";
 import { Logo } from "@/components/logo";
 import { NotificationControls } from "@/components/NotificationControls";
-import { PresenceIndicator } from "@/components/Presence";
 import { ToolbarSlotContext } from "@/components/SectionToolbar";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { api, AuthError, clearToken, getToken } from "@/lib/api";
 import { setActiveAskThreadId, subscribeAskHistoryRequest } from "@/lib/ask";
 import { toSection, type NavSection } from "@/lib/navigation";
+import { SECTION_ICONS } from "@/lib/sectionIcons";
+import { useSidebar } from "@/lib/useSidebar";
 import type { SlashCommand } from "@/lib/palette";
 import type { Quote } from "@/lib/quotes";
-import {
-  nextReaction,
-  reactionFrameFrom,
-  startTurn,
-  type ReactionState,
-} from "@/lib/reactions";
 import { applyOutbound } from "@/lib/transcript";
 import {
   attachTurnSync,
@@ -73,15 +54,15 @@ export type { ChatMessage } from "@/views/ChatView";
  *  Config and Status merged into ONE `settings` section (spec §B). */
 export type Section = NavSection;
 
-const SECTIONS: { id: Section; label: string; icon: typeof Gauge; mobile?: boolean }[] = [
-  { id: "chat", label: "Chat", icon: MessageSquareText, mobile: true },
-  { id: "ask", label: "Ask", icon: Sparkles, mobile: true },
-  { id: "consult", label: "Consult", icon: MessagesSquare, mobile: true },
-  { id: "voice", label: "Voice", icon: Mic, mobile: true },
-  { id: "sessions", label: "Sessions", icon: History, mobile: true },
-  { id: "files", label: "Files", icon: FileCode2, mobile: true },
-  { id: "jobs", label: "Jobs", icon: Briefcase, mobile: true },
-  { id: "settings", label: "Settings", icon: Settings, mobile: true },
+const SECTIONS: { id: Section; label: string }[] = [
+  { id: "chat", label: "Chat" },
+  { id: "ask", label: "Ask" },
+  { id: "consult", label: "Consult" },
+  { id: "voice", label: "Voice" },
+  { id: "sessions", label: "Sessions" },
+  { id: "files", label: "Files" },
+  { id: "jobs", label: "Jobs" },
+  { id: "settings", label: "Settings" },
 ];
 
 function AppInner() {
@@ -100,14 +81,13 @@ function AppInner() {
   // both SPAs read it from the shared module so a missed terminal frame can no
   // longer strand the spinner/Stop button.
   const { streaming } = useTurn();
-  const [reaction, setReaction] = useState<ReactionState>("done");
   const [openFile, setOpenFile] = useState<string | null>(null);
   const [unread, setUnread] = useState<Partial<Record<Section, number>>>({});
   const [voiceNavPhase, setVoiceNavPhase] = useState<VoiceNavPhase>("idle");
   const [navShake, setNavShake] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
-  const [railOpen, setRailOpen] = useState(false);
+  const sidebar = useSidebar();
   const [commands, setCommands] = useState<SlashCommand[]>([]);
   // Kept warm for SessionsView deep-links / socket refresh; greeting chips no
   // longer read this list (spec 175 §A).
@@ -174,7 +154,6 @@ function AppInner() {
     setSection((prev) => (prev === next ? prev : next));
     if (next !== "consult") setConsultThreadKey(null);
     setUnread((prev) => ({ ...prev, [next]: 0 }));
-    setRailOpen(false);
   }, []);
 
   const requestSection = useCallback(
@@ -289,10 +268,6 @@ function AppInner() {
       // what derives `streaming` (spec 127 §C.1).
       noteMessageFrame(m);
 
-      // Fold every streamed frame into the reaction state machine.
-      const frame = reactionFrameFrom(m.metadata);
-      if (frame) setReaction((prev) => nextReaction(prev, frame));
-
       // Out-of-band command acks (/stop, /steer, /btw) are their own message and
       // must not disturb the running turn's bubble.
       if (md._notice) {
@@ -323,17 +298,6 @@ function AppInner() {
     };
   }, [authed, refreshSessions]);
 
-  // A missed `_final` no longer strands the reaction chip either: whenever the
-  // server says the turn is not streaming, drop a live reaction to done.
-  useEffect(() => {
-    if (streaming) return;
-    setReaction((prev) =>
-      prev === "queued" || prev === "working" || prev === "thinking" || prev === "tool"
-        ? "done"
-        : prev,
-    );
-  }, [streaming]);
-
   const handleSend = useCallback(
     async (
       content: string,
@@ -349,7 +313,6 @@ function AppInner() {
       ]);
       // Optimistic: show live state immediately, before the first frame lands.
       beginOptimisticTurn();
-      setReaction(startTurn());
       await api.sendChatFull({
         content,
         ...(media?.length ? { media } : {}),
@@ -368,7 +331,6 @@ function AppInner() {
       resetLastSession();
       setMessages([]);
       endTurnLocal();
-      setReaction("done");
       setOpenFile(null);
       setTranscriptKey(null);
       refreshSessions();
@@ -444,7 +406,6 @@ function AppInner() {
   const handleStop = useCallback(async () => {
     await api.stopChat();
     endTurnLocal();
-    setReaction("done");
   }, []);
 
   const handleOpenFile = useCallback(
@@ -460,7 +421,6 @@ function AppInner() {
     if (!lastUserMsg || streaming) return;
     setMessages((prev) => [...prev, { role: "user", content: lastUserMsg }]);
     beginOptimisticTurn();
-    setReaction(startTurn());
     await api.sendChat(lastUserMsg);
   }, [streaming]);
 
@@ -497,16 +457,27 @@ function AppInner() {
 
   return (
     <div
-      className="standalone-fix flex min-h-dvh flex-col overflow-hidden md:h-dvh md:flex-row"
+      className="standalone-fix flex h-dvh overflow-hidden"
       data-testid="app-shell"
     >
       {/* ------------------------------------------------------------ left rail */}
+      {sidebar.drawerOpen ? (
+        <div
+          className="fixed inset-0 z-40 bg-black/40 md:hidden"
+          onClick={sidebar.closeDrawer}
+          data-testid="sidebar-scrim"
+        />
+      ) : null}
       <aside
+        id="sidebar"
         className={cn(
-          // safe-top: the rail spans the full viewport height at md+, so on
-          // iPad/notch devices its top row collided with the status bar.
-          "safe-top safe-bottom order-2 flex shrink-0 flex-col overflow-y-auto border-t bg-sidebar md:order-1 md:w-56 md:border-r md:border-t-0",
-          railOpen ? "flex" : "hidden md:flex",
+          // safe-top: the rail spans the full viewport height, so on iPad/notch
+          // devices its top row collided with the status bar.
+          "safe-top safe-bottom w-60 shrink-0 flex-col overflow-y-auto border-r bg-sidebar md:w-56",
+          // In a narrow window it slides over the page instead of squeezing it.
+          "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:shadow-xl",
+          sidebar.drawerOpen ? "sidebar-in max-md:flex" : "max-md:hidden",
+          sidebar.docked ? "md:flex" : "md:hidden",
         )}
         data-testid="left-rail"
       >
@@ -515,37 +486,49 @@ function AppInner() {
             variant="secondary"
             size="sm"
             className="flex-1 justify-start"
-            onClick={() => setPaletteOpen(true)}
+            onClick={() => {
+              sidebar.closeDrawer();
+              setPaletteOpen(true);
+            }}
           >
-            <CommandIcon className="size-3.5" />
+            <Search className="size-4" />
             <span className="flex-1 text-left">Search</span>
             <kbd className="rounded border border-border px-1 text-[10px]">⌘K</kbd>
           </Button>
         </div>
 
-        <nav className="space-y-0.5 px-2" data-testid="section-nav">
-          {SECTIONS.map(({ id, label, icon: Icon }) => (
-            <Button
-              key={id}
-              variant="ghost"
-              size="sm"
-              onClick={() => requestSection(id)}
-              aria-current={section === id ? "page" : undefined}
-              data-testid={`nav-${id}`}
-              className={cn(
-                "w-full justify-start gap-2.5 px-2.5 text-[13px] transition-colors motion-reduce:transition-none font-normal hover:bg-foreground/5 hover:text-foreground",
-                section === id && "bg-foreground/10 font-medium hover:bg-foreground/10",
-              )}
-            >
-              <Icon className="size-4" />
-              <span className="flex-1 text-left">{label}</span>
-              {unread[id] ? (
-                <span className="rounded-full bg-destructive px-1.5 text-[10px] font-semibold text-destructive-foreground">
-                  {unread[id]}
-                </span>
-              ) : null}
-            </Button>
-          ))}
+        <nav
+          className={cn("space-y-0.5 px-2", navShake && "nav-shake motion-reduce:animate-none")}
+          data-testid="section-nav"
+        >
+          {SECTIONS.map(({ id, label }) => {
+            const Icon = SECTION_ICONS[id];
+            return (
+              <Button
+                key={id}
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  sidebar.closeDrawer();
+                  requestSection(id);
+                }}
+                aria-current={section === id ? "page" : undefined}
+                data-testid={`nav-${id}`}
+                className={cn(
+                  "w-full justify-start gap-2.5 px-2.5 text-[13px] transition-colors motion-reduce:transition-none font-normal hover:bg-foreground/5 hover:text-foreground",
+                  section === id && "bg-foreground/10 font-medium hover:bg-foreground/10",
+                )}
+              >
+                <Icon className="size-4" />
+                <span className="flex-1 text-left">{label}</span>
+                {unread[id] ? (
+                  <span className="rounded-full bg-destructive px-1.5 text-[10px] font-semibold text-destructive-foreground">
+                    {unread[id]}
+                  </span>
+                ) : null}
+              </Button>
+            );
+          })}
         </nav>
 
         {/* Branding sits at the BOTTOM (spec 125 §C2), below the nav's Status
@@ -553,7 +536,7 @@ function AppInner() {
             top, and the space below the nav was dead anyway. `mt-auto` pins it
             to the bottom of whatever height the rail has. */}
         <div
-          className="mt-auto hidden items-center gap-3 border-t border-border/60 px-4 py-5 md:flex"
+          className="mt-auto flex items-center gap-3 border-t border-border/60 px-4 py-5"
           data-testid="rail-branding"
         >
           <Logo size={44} />
@@ -571,7 +554,7 @@ function AppInner() {
       </aside>
 
       {/* ---------------------------------------------------------------- main */}
-      <main className="order-1 flex min-h-0 flex-1 flex-col md:order-2">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* top bar */}
         {/* One line at every width, same discipline as the mobile header: the
             row never wraps and labels drop to icons as space runs out. At the
@@ -582,22 +565,17 @@ function AppInner() {
           className="safe-top flex min-h-14 flex-nowrap items-center gap-1 border-b px-3 pb-2"
           data-testid="desktop-header"
         >
-          <button
-            onClick={() => setRailOpen((v) => !v)}
-            className="rounded-lg p-2 text-muted-foreground hover:bg-accent hover:text-foreground md:hidden"
-            aria-label="Toggle conversations"
-          >
-            <MessageSquareText className="size-4" />
-          </button>
           <Button
             variant="ghost"
-            size="sm"
-            onClick={() => setPaletteOpen(true)}
-            className="shrink-0 text-muted-foreground md:hidden"
-            aria-label="Search commands"
-            title="Search commands (⌘K)"
+            size="icon"
+            onClick={sidebar.toggle}
+            className="shrink-0 text-muted-foreground"
+            aria-label="Sidebar"
+            aria-expanded={sidebar.narrow ? sidebar.drawerOpen : sidebar.docked}
+            aria-controls="sidebar"
+            title="Show or hide the sidebar (⌘B)"
           >
-            <Search className="size-3.5" />
+            <PanelLeft className="size-[1.125rem]" />
           </Button>
 
           <h1 className="min-w-0 flex-1 truncate px-1 text-base font-semibold">
@@ -605,7 +583,6 @@ function AppInner() {
           </h1>
 
           <div ref={setToolbarSlot} className="flex min-w-0 items-center" />
-          <PresenceIndicator state={reaction} className="mx-1" />
           <NotificationControls
             enabled={notificationsEnabled}
             onEnabledChange={setNotificationsEnabled}
@@ -733,33 +710,6 @@ function AppInner() {
         </ToolbarSlotContext.Provider>
       </main>
 
-      {/* bottom nav on mobile */}
-      <nav
-        data-testid="mobile-section-nav"
-        className={cn(
-          "safe-bottom order-3 flex shrink-0 items-center justify-around border-t bg-background px-2 py-1 md:hidden",
-          navShake && "nav-shake motion-reduce:animate-none",
-        )}
-      >
-        {SECTIONS.filter((s) => s.mobile).map(({ id, label, icon: Icon }) => (
-          <Button
-            key={id}
-            variant="ghost"
-            size="sm"
-            onClick={() => requestSection(id)}
-            aria-current={section === id ? "page" : undefined}
-            /* Job 132 §E — the active pill eases in, reduced-motion aware. */
-            className={cn(
-              "transition-[background-color,color,transform] duration-200 ease-out motion-reduce:transition-none",
-              section === id && "scale-95 bg-accent text-accent-foreground",
-            )}
-            data-testid={`mobile-nav-${id}`}
-          >
-            <Icon className="size-4" />
-            <span className="text-[11px]">{label}</span>
-          </Button>
-        ))}
-      </nav>
 
       <CommandPalette
         open={paletteOpen}

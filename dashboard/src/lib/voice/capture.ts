@@ -26,7 +26,6 @@ export class VoiceCapture {
   private analyser: AnalyserNode | null = null;
   private worklet: AudioWorkletNode | null = null;
   private handlers: CaptureHandlers = {};
-  private raf = 0;
 
   get audioContext(): AudioContext | null {
     return this.ctx;
@@ -43,7 +42,17 @@ export class VoiceCapture {
   async start(): Promise<AudioContext> {
     if (this.ctx) return this.ctx;
 
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error(
+        "The browser only allows the microphone on a secure page. Open Sarathy over https or on localhost.",
+      );
+    }
     setIosPlayAndRecord(true);
+    // Made before the first await: Safari only lets a tap start audio, and by the
+    // time the microphone or the speech models are ready the tap has expired.
+    const ctx = new AudioContext();
+    this.ctx = ctx;
+    const resumed = ctx.resume();
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: true,
@@ -51,23 +60,21 @@ export class VoiceCapture {
         autoGainControl: true,
       },
     });
+    if (this.ctx !== ctx) {
+      // Cancelled while the browser was still asking for permission.
+      for (const t of stream.getTracks()) t.stop();
+      throw new Error("Voice was cancelled");
+    }
     this.stream = stream;
-
-    const ctx = new AudioContext();
-    this.ctx = ctx;
-    await ctx.resume();
+    await resumed;
 
     const source = ctx.createMediaStreamSource(stream);
     const analyser = ctx.createAnalyser();
-    analyser.fftSize = 256;
+    analyser.fftSize = 1024;
     source.connect(analyser);
     this.analyser = analyser;
-
-    const pageBase = new URL(window.location.href);
-    if (!pageBase.pathname.endsWith("/")) {
-      pageBase.pathname = `${pageBase.pathname}/`;
-    }
-    const workletUrl = new URL("voice-capture-processor.js", pageBase).href;
+    // From the root: the phone page lives at /mobile, and nothing is served below it.
+    const workletUrl = `${window.location.origin}/voice-capture-processor.js`;
     await ctx.audioWorklet.addModule(workletUrl);
     const node = new AudioWorkletNode(ctx, "voice-capture-processor");
     source.connect(node);
@@ -83,32 +90,7 @@ export class VoiceCapture {
     return ctx;
   }
 
-  startWaveformLoop(onLevel: (level: number) => void): void {
-    const tick = () => {
-      const an = this.analyser;
-      if (an) {
-        const data = new Uint8Array(an.frequencyBinCount);
-        an.getByteTimeDomainData(data);
-        let peak = 0;
-        for (let i = 0; i < data.length; i += 1) {
-          const v = (data[i]! - 128) / 128;
-          peak = Math.max(peak, Math.abs(v));
-        }
-        onLevel(peak);
-      }
-      this.raf = requestAnimationFrame(tick);
-    };
-    cancelAnimationFrame(this.raf);
-    this.raf = requestAnimationFrame(tick);
-  }
-
-  stopWaveformLoop(): void {
-    cancelAnimationFrame(this.raf);
-    this.raf = 0;
-  }
-
   async stop(): Promise<void> {
-    this.stopWaveformLoop();
     this.worklet?.disconnect();
     this.worklet = null;
     this.analyser = null;
@@ -116,10 +98,9 @@ export class VoiceCapture {
       for (const t of this.stream.getTracks()) t.stop();
     }
     this.stream = null;
-    if (this.ctx) {
-      await this.ctx.close().catch(() => undefined);
-    }
+    const ctx = this.ctx;
     this.ctx = null;
+    await ctx?.close().catch(() => undefined);
     setIosPlayAndRecord(false);
   }
 

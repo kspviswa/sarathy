@@ -136,7 +136,7 @@ export function UsageCard() {
 
   if (loading) {
     return (
-      <Section data-testid="usage-card">
+      <Section data-testid="usage-card" className="@container">
         <SectionHeader>
           <SectionTitle className="flex items-center gap-2">
             Token usage
@@ -156,7 +156,7 @@ export function UsageCard() {
 
   if (error || !summary?.available) {
     return (
-      <Section data-testid="usage-card">
+      <Section data-testid="usage-card" className="@container">
         <SectionHeader>
           <SectionTitle className="flex items-center gap-2">
             Token usage
@@ -191,17 +191,17 @@ export function UsageCard() {
   const sharedMax = Math.max(...promptSeries, ...cachedSeries, 1);
 
   return (
-    <Section data-testid="usage-card">
+    <Section data-testid="usage-card" className="@container">
       <SectionHeader>
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <SectionTitle className="flex shrink-0 items-center gap-2 whitespace-nowrap">
             Token usage
           </SectionTitle>
-          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 @lg:w-auto @lg:flex-nowrap">
             {modelOptions.length > 0 && (
               <Select value={model} onValueChange={setModel}>
                 <SelectTrigger
-                  className="w-auto min-w-[150px] text-base sm:text-sm"
+                  className="w-auto min-w-0 flex-1 basis-44 @lg:flex-none gap-2 text-base [&>span]:flex-1 [&>span]:text-left sm:text-sm"
                   aria-label="Filter by model"
                 >
                   <Filter className="size-4 opacity-50" />
@@ -222,7 +222,7 @@ export function UsageCard() {
               onValueChange={(v) => setDays(Number(v))}
             >
               <SelectTrigger
-                className="w-auto min-w-[140px] text-base sm:text-sm"
+                className="w-auto min-w-0 flex-1 basis-36 @lg:flex-none gap-2 text-base [&>span]:flex-1 [&>span]:text-left sm:text-sm"
                 aria-label="Time window"
               >
                 <SelectValue placeholder="Window">{selectedLabel}</SelectValue>
@@ -243,31 +243,25 @@ export function UsageCard() {
         </div>
       </SectionHeader>
       <SectionContent className="space-y-4">
-        {/* Headline stats */}
-        {/* Three headline numbers in a third of a 390px card: at `text-2xl` in a
-            `p-3` cell a value like "469.8M" is wider than its own box (measured
-            +13px). One step smaller and a tighter pad on narrow screens keeps the
-            figure inside its cell without shrinking the desktop layout. */}
-        <div className="grid grid-cols-3 gap-3 text-center sm:gap-4">
-          <div className="min-w-0 rounded-lg bg-muted/50 p-2 sm:p-3">
-            <div className="text-xl font-bold tabular-nums text-foreground sm:text-2xl">
-              {formatNumber(totals.total_tokens)}
+        {/* Sized by the card, not the window: beside an open sidebar the card is
+            narrow in a wide window. Rows when three columns would break a number. */}
+        <dl className="grid gap-x-4 gap-y-2 rounded-lg bg-muted/50 px-4 py-3 @lg:grid-cols-3">
+          {[
+            ["Total tokens", formatNumber(totals.total_tokens)],
+            ["Cached tokens", formatNumber(totals.cached_tokens)],
+            ["Read from cache", `${totals.cache_hit_pct.toFixed(1)}%`],
+          ].map(([label, value]) => (
+            <div
+              key={label}
+              className="flex items-baseline justify-between gap-3 @lg:flex-col-reverse @lg:items-start @lg:gap-0.5"
+            >
+              <dt className="text-sm text-muted-foreground @lg:text-xs">{label}</dt>
+              <dd className="whitespace-nowrap text-xl font-semibold tabular-nums @lg:text-2xl">
+                {value}
+              </dd>
             </div>
-            <div className="text-xs text-muted-foreground">Total tokens</div>
-          </div>
-          <div className="min-w-0 rounded-lg bg-muted/50 p-2 sm:p-3">
-            <div className="text-xl font-bold tabular-nums text-foreground sm:text-2xl">
-              {formatNumber(totals.cached_tokens)}
-            </div>
-            <div className="text-xs text-muted-foreground">Cached tokens</div>
-          </div>
-          <div className="min-w-0 rounded-lg bg-muted/50 p-2 sm:p-3">
-            <div className="text-xl font-bold tabular-nums text-foreground sm:text-2xl">
-              {totals.cache_hit_pct.toFixed(1)}%
-            </div>
-            <div className="text-xs text-muted-foreground">Read from cache</div>
-          </div>
-        </div>
+          ))}
+        </dl>
 
         <Separator />
 
@@ -343,7 +337,7 @@ export function UsageCard() {
                       {m.provider}
                     </span>
                   </div>
-                  <div className="flex items-center gap-3 text-xs text-muted-foreground shrink-0">
+                  <div className="flex shrink-0 flex-col items-end text-xs text-muted-foreground @md:flex-row @md:items-center @md:gap-3">
                     <span className="font-medium text-foreground">
                       {m.requests} requests
                     </span>

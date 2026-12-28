@@ -90,7 +90,7 @@ export function JobsView() {
 
   if (selectedJob) {
     return (
-      <div className="flex h-full flex-col" data-testid="mobile-jobs">
+      <div className="flex h-full min-w-0 flex-col" data-testid="mobile-jobs">
         <div className="flex items-center justify-between gap-2 border-b py-1.5 pl-2 pr-4">
           <Button
             variant="ghost"
@@ -103,7 +103,7 @@ export function JobsView() {
           </Button>
           <span className="text-sm text-muted-foreground">#{selectedJob.job.id}</span>
         </div>
-        <div className="flex-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto">
           <JobDetail detail={selectedJob} />
         </div>
       </div>
@@ -111,7 +111,7 @@ export function JobsView() {
   }
 
   return (
-    <div className="flex h-full flex-col" data-testid="mobile-jobs">
+    <div className="flex h-full min-w-0 flex-col" data-testid="mobile-jobs">
       <SectionToolbar barClassName="flex items-center justify-end border-b px-2 py-1">
         <Button
           variant="ghost"
@@ -125,7 +125,7 @@ export function JobsView() {
           <RefreshCw className={cn("size-[1.125rem]", loading && "animate-spin")} />
         </Button>
       </SectionToolbar>
-      <div className="flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {loading ? (
           <div className="flex items-center justify-center h-full">
             <Loader2 className="size-6 animate-spin text-muted-foreground" />

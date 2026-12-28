@@ -245,7 +245,7 @@ describe("spec 175 §G — Ask rail gutter reserved", () => {
       </LightboxProvider>,
     );
     expect(screen.getByTestId("ask-media-rail")).toBeInTheDocument();
-    expect(screen.getByTestId("ask-turn-content").className).toMatch(/lg:max-w-3xl/);
+    expect(screen.getByTestId("ask-turn-content").className).toMatch(/lg:max-w-\[110ch\]/);
   });
 });
 

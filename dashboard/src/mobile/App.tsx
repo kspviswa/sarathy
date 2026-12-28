@@ -1,16 +1,4 @@
-import {
-  Briefcase,
-  CloudOff,
-  Search,
-  FileCode2,
-  History,
-  MessageSquareText,
-  MessagesSquare,
-  Mic,
-  Settings,
-  Sparkles,
-  X,
-} from "lucide-react";
+import { CloudOff, Folder, Search, X, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -22,6 +10,7 @@ import { api, AuthError, clearToken, getToken } from "@/lib/api";
 import type { FollowUpSeed } from "@/lib/types";
 import { setActiveAskThreadId, subscribeAskHistoryRequest } from "@/lib/ask";
 import { toSection } from "@/lib/navigation";
+import { SECTION_ICONS } from "@/lib/sectionIcons";
 import { attemptVoiceAwareNav, type VoiceNavPhase } from "@/lib/voice/tabLock";
 import type { Quote } from "@/lib/quotes";
 import type { SlashCommand } from "@/lib/palette";
@@ -53,15 +42,15 @@ import { VoiceView } from "./VoiceView";
 /** Every section of the desktop is here too; `TabBar` decides which go under More. */
 type Tab = "chat" | "ask" | "consult" | "voice" | "jobs" | "settings" | "sessions" | "files";
 
-const TABS: { id: Tab; label: string; icon: typeof MessageSquareText }[] = [
-  { id: "chat", label: "Chat", icon: MessageSquareText },
-  { id: "ask", label: "Ask", icon: Sparkles },
-  { id: "consult", label: "Consult", icon: MessagesSquare },
-  { id: "voice", label: "Voice", icon: Mic },
-  { id: "jobs", label: "Jobs", icon: Briefcase },
-  { id: "settings", label: "Settings", icon: Settings },
-  { id: "sessions", label: "Sessions", icon: History },
-  { id: "files", label: "Files", icon: FileCode2 },
+const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
+  { id: "chat", label: "Chat", icon: SECTION_ICONS.chat },
+  { id: "ask", label: "Ask", icon: SECTION_ICONS.ask },
+  { id: "consult", label: "Consult", icon: SECTION_ICONS.consult },
+  { id: "voice", label: "Voice", icon: SECTION_ICONS.voice },
+  { id: "jobs", label: "Jobs", icon: SECTION_ICONS.jobs },
+  { id: "settings", label: "Settings", icon: SECTION_ICONS.settings },
+  { id: "sessions", label: "Sessions", icon: SECTION_ICONS.sessions },
+  { id: "files", label: "Files", icon: SECTION_ICONS.files },
 ];
 
 /** The Files sheet: closed, or open at a path (`null` = the workspace root). */
@@ -574,7 +563,7 @@ function MobileAppInner() {
         >
           <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
             <h2 className="flex items-center gap-2 text-base font-semibold">
-              <FileCode2 className="size-4" />
+              <Folder className="size-4" />
               Files
             </h2>
             <Button

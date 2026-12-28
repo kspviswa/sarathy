@@ -17,6 +17,7 @@ export type VoiceJsonInbound = {
 type JsonHandler = (frame: VoiceJsonInbound) => void;
 type BinaryHandler = (pcm: ArrayBuffer) => void;
 type OpenHandler = () => void;
+type CloseHandler = () => void;
 
 /**
  * Duplex `/ws/voice` — JSON control + binary PCM (spec 173 §A).
@@ -26,10 +27,9 @@ export class VoiceSocket {
   private jsonHandlers = new Set<JsonHandler>();
   private binaryHandlers = new Set<BinaryHandler>();
   private openHandlers = new Set<OpenHandler>();
-  private closed = false;
+  private closeHandlers = new Set<CloseHandler>();
 
   connect(url?: string): void {
-    this.closed = false;
     const target = url ?? buildVoiceWsUrl({ token: getToken() });
     const ws = new WebSocket(target);
     ws.binaryType = "arraybuffer";
@@ -56,20 +56,21 @@ export class VoiceSocket {
     };
 
     ws.onclose = () => {
+      // Not ours any more: disconnect() was called, or a new one replaced it.
+      if (this.ws !== ws) return;
       this.ws = null;
+      this.closeHandlers.forEach((h) => h());
     };
   }
 
   disconnect(): void {
-    this.closed = true;
-    if (this.ws) {
-      try {
-        this.ws.close();
-      } catch {
-        /* ignore */
-      }
-    }
+    const ws = this.ws;
     this.ws = null;
+    try {
+      ws?.close();
+    } catch {
+      /* ignore */
+    }
   }
 
   get ready(): boolean {
@@ -95,6 +96,12 @@ export class VoiceSocket {
   onBinary(handler: BinaryHandler): () => void {
     this.binaryHandlers.add(handler);
     return () => this.binaryHandlers.delete(handler);
+  }
+
+  /** The connection was lost; not called after `disconnect()`. */
+  onClose(handler: CloseHandler): () => void {
+    this.closeHandlers.add(handler);
+    return () => this.closeHandlers.delete(handler);
   }
 
   onOpen(handler: OpenHandler): () => void {

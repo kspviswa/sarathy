@@ -5,12 +5,14 @@ import { toast } from "sonner";
 import { JobDetail } from "@/components/JobDetail";
 import { JobList } from "@/components/JobStatus";
 import { SectionToolbar } from "@/components/SectionToolbar";
+import { usePerson } from "@/lib/person";
 import { api } from "@/lib/api";
 import type { Job, JobDetailResponse } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export function JobsView() {
+  const person = usePerson();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedJob, setSelectedJob] = useState<JobDetailResponse | null>(
@@ -134,7 +136,9 @@ export function JobsView() {
           <div className="flex flex-col items-center justify-center h-full text-center">
             <p className="text-sm font-medium">No jobs yet</p>
             <p className="mt-1 max-w-xs text-sm text-muted-foreground">
-              Ask Sarathy in chat to do something longer, and you can follow it here.
+              {person
+                ? "When Sarathy is working on something longer, you can follow it here."
+                : "Ask Sarathy in chat to do something longer, and you can follow it here."}
             </p>
           </div>
         ) : (

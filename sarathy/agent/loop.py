@@ -390,6 +390,9 @@ class AgentLoop:
             restrict_to_workspace=restrict_to_workspace,
         )
 
+        # Other people's chats, each answered by a loop of its own (sarathy.family).
+        self.family: Any | None = None
+
         self._running = False
         self._mcp_servers = mcp_servers or {}
         self._mcp_stack: AsyncExitStack | None = None
@@ -1228,6 +1231,16 @@ class AgentLoop:
             except asyncio.TimeoutError:
                 continue
 
+            # A family member's message never reaches this loop's workspace or tools:
+            # with nobody to answer it (removed, paused) it is dropped.
+            if msg.chat_id.startswith("family:"):
+                loop = self.family.loop_for(msg.chat_id) if self.family else None
+                if loop is None:
+                    logger.warning("Dropped a message for {}: no access", msg.chat_id)
+                else:
+                    await loop.accept(msg)
+                continue
+
             lowered = msg.content.strip().lower()
             if lowered == "/stop":
                 await self._handle_stop(msg)
@@ -1789,6 +1802,10 @@ class AgentLoop:
 
         Idle sessions return ``active: False`` with a null ``turn_id``.
         """
+        if self.family is not None and ":family:" in key:
+            state = self.family.turn_state(key)
+            if state is not None:
+                return state
         turn = self._turn_registry.get(key)
         if turn and turn.get("active"):
             return dict(turn)

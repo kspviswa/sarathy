@@ -1,4 +1,5 @@
 import { Logo } from "@/components/logo";
+import { usePerson } from "@/lib/person";
 import { cn } from "@/lib/utils";
 
 export interface Suggestion {
@@ -24,6 +25,9 @@ export function GreetingState({
   loading?: boolean;
   className?: string;
 }) {
+  const person = usePerson();
+  // Jobs and projects are the owner's.
+  const shown = person ? suggestions.filter((s) => !/jobs|projects/.test(s.prompt)) : suggestions;
   return (
     <div
       className={cn("flex flex-col items-center justify-center gap-6 py-16 text-center", className)}
@@ -47,12 +51,12 @@ export function GreetingState({
         )}
       </div>
 
-      {!loading && suggestions.length > 0 && (
+      {!loading && shown.length > 0 && (
         <div
           className="flex max-w-xl flex-wrap items-center justify-center gap-2"
           data-testid="suggestion-chips"
         >
-          {suggestions.map((s) => (
+          {shown.map((s) => (
             <button
               key={s.label}
               type="button"

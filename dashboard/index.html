@@ -68,7 +68,8 @@
             window.matchMedia("(pointer: coarse)").matches &&
             window.innerWidth < 768;
           if (isPhone && override !== "desktop") {
-            window.location.replace("/mobile");
+            // Keep what follows: an invite link carries its code after the #.
+            window.location.replace("/mobile" + window.location.search + window.location.hash);
           }
         } catch (e) {}
       })();

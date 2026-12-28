@@ -1,3 +1,10 @@
+import type {
+  FamilyChange,
+  FamilyMember,
+  FamilyTab,
+  FamilyThread,
+  FamilyThreadDetail,
+} from "./family";
 import type { Quote } from "./quotes";
 import type { SlashCommand } from "./palette";
 import type {
@@ -85,6 +92,13 @@ export const api = {
     request<PairResponse>("/api/auth/pair", {
       method: "POST",
       body: JSON.stringify({ key, deviceName }),
+    }),
+
+  /** Join with a one-time invite from the owner. */
+  join: (invite: string, deviceName: string) =>
+    request<PairResponse>("/api/auth/pair", {
+      method: "POST",
+      body: JSON.stringify({ invite, deviceName }),
     }),
 
   me: () => request<MeResponse>("/api/auth/me"),
@@ -304,6 +318,44 @@ export const api = {
 
   /** Paired-device management (spec 128 §A). Shared by both SPAs. */
   /** Machines running the Sarathy client. `code` proves which key was looked at. */
+  family: {
+    list: () => request<{ people: FamilyMember[]; tabs: FamilyTab[] }>("/api/family"),
+    add: (person: FamilyChange) =>
+      request<{ person: FamilyMember }>("/api/family", {
+        method: "POST",
+        body: JSON.stringify(person),
+      }),
+    update: (id: string, change: FamilyChange) =>
+      request<{ person: FamilyMember }>(`/api/family/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(change),
+      }),
+    remove: (id: string) =>
+      request<{ ok: boolean; folder: string }>(`/api/family/${id}`, { method: "DELETE" }),
+    invite: (id: string) =>
+      request<{ code: string; expiresAt: number }>(`/api/family/${id}/invite`, { method: "POST" }),
+    removeDevice: (id: string, device: string) =>
+      request<{ ok: boolean }>(`/api/family/${id}/devices/${device}`, { method: "DELETE" }),
+    threads: (id: string) =>
+      request<{ threads: FamilyThread[] }>(`/api/family/${id}/ask/threads`),
+    thread: (id: string, thread: string) =>
+      request<FamilyThreadDetail>(`/api/family/${id}/ask/threads/${encodeURIComponent(thread)}`),
+    chats: (id: string) => request<{ sessions: SessionInfo[] }>(`/api/family/${id}/sessions`),
+    chat: (id: string, key: string) =>
+      request<SessionDetail>(`/api/family/${id}/session?key=${encodeURIComponent(key)}`),
+    pastChats: (id: string) =>
+      request<{ sessions: SessionInfo[] }>(`/api/family/${id}/sessions/archive`),
+    pastChat: (id: string, file: string) =>
+      request<SessionArchiveDetail>(
+        `/api/family/${id}/session/archive?file=${encodeURIComponent(file)}`,
+      ),
+    files: (id: string) => request<WorkspaceTree>(`/api/family/${id}/workspace/tree`),
+    file: (id: string, path: string) =>
+      request<{ path: string; content: string }>(
+        `/api/family/${id}/workspace/file?path=${encodeURIComponent(path)}`,
+      ),
+  },
+
   clients: {
     list: () => request<ClientsResponse>("/api/clients"),
     accept: (id: string, code: string) => clientAction(id, "accept", code),

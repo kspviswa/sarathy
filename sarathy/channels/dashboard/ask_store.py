@@ -87,7 +87,7 @@ CREATE INDEX IF NOT EXISTS idx_ask_turns_thread ON ask_turns (thread_id, seq);
 # every one of them counts the same way.
 _GROUP_SELECT = (
     "SELECT g.id, g.name, g.description, g.created_at, g.updated_at,"
-    " (SELECT COUNT(*) FROM ask_threads t WHERE t.group_id = g.id)"
+    " (SELECT COUNT(*) FROM ask_threads t WHERE t.group_id = g.id AND t.hidden = 0)"
     " AS thread_count"
     " FROM ask_groups g"
 )
@@ -205,6 +205,9 @@ class AskStore:
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(ask_threads);")}
         if "group_id" not in columns:
             conn.execute("ALTER TABLE ask_threads ADD COLUMN group_id TEXT")
+        # A family member's deleted thread leaves their list, not the owner's view.
+        if "hidden" not in columns:
+            conn.execute("ALTER TABLE ask_threads ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
         # The index comes after the column: on an older database the column
         # does not exist until the ALTER above.
         conn.execute(
@@ -217,6 +220,7 @@ class AskStore:
         self,
         group_id: str | None = None,
         uncategorized: bool = False,
+        with_hidden: bool = False,
     ) -> list[dict[str, Any]]:
         """The thread list, newest first — WITHOUT the turn bodies.
 
@@ -229,12 +233,13 @@ class AskStore:
         to the threads that belong to none. With neither, every thread is
         listed.
         """
-        where = ""
+        where = "" if with_hidden else " WHERE t.hidden = 0"
         params: tuple[Any, ...] = ()
+        joiner = " AND" if where else " WHERE"
         if uncategorized:
-            where = " WHERE t.group_id IS NULL"
+            where += f"{joiner} t.group_id IS NULL"
         elif group_id is not None:
-            where = " WHERE t.group_id = ?"
+            where += f"{joiner} t.group_id = ?"
             params = (group_id,)
 
         try:
@@ -242,7 +247,7 @@ class AskStore:
                 conn = self._connect()
                 try:
                     rows = conn.execute(
-                        "SELECT t.id, t.title, t.group_id, t.created_at, t.updated_at,"
+                        "SELECT t.id, t.title, t.group_id, t.hidden, t.created_at, t.updated_at,"
                         " (SELECT COUNT(*) FROM ask_turns u WHERE u.thread_id = t.id)"
                         " AS turn_count"
                         " FROM ask_threads t"
@@ -264,6 +269,7 @@ class AskStore:
                 "createdAt": _epoch_ms(row["created_at"]),
                 "updatedAt": _epoch_ms(row["updated_at"]),
                 "turnCount": int(row["turn_count"] or 0),
+                "deleted": bool(row["hidden"]),
             }
             for row in rows
         ]
@@ -277,7 +283,7 @@ class AskStore:
                 conn = self._connect()
                 try:
                     row = conn.execute(
-                        "SELECT id, title, group_id, created_at, updated_at FROM ask_threads"
+                        "SELECT id, title, group_id, hidden, created_at, updated_at FROM ask_threads"
                         " WHERE id = ?",
                         (thread_id,),
                     ).fetchone()
@@ -301,6 +307,7 @@ class AskStore:
                 "createdAt": _epoch_ms(row["created_at"]),
                 "updatedAt": _epoch_ms(row["updated_at"]),
                 "turnCount": len(turns),
+                "deleted": bool(row["hidden"]),
             },
             "turns": [self._turn(row) for row in turns],
         }
@@ -460,6 +467,24 @@ class AskStore:
                     conn.close()
         except Exception as err:
             logger.warning("Could not delete the Ask thread {}: {}", thread_id, err)
+            return False
+
+    def hide_thread(self, thread_id: str) -> bool:
+        """Take a thread out of the list and keep it. ``False`` when it is unknown."""
+        try:
+            with self._lock:
+                conn = self._connect()
+                try:
+                    cursor = conn.execute(
+                        "UPDATE ask_threads SET hidden = 1 WHERE id = ? AND hidden = 0",
+                        (thread_id,),
+                    )
+                    conn.commit()
+                    return cursor.rowcount > 0
+                finally:
+                    conn.close()
+        except Exception as err:
+            logger.warning("Could not hide the Ask thread {}: {}", thread_id, err)
             return False
 
     # ------------------------------------------------------------------ groups

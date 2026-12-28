@@ -3,6 +3,7 @@ import { AlertTriangle, Loader2 } from "lucide-react";
 
 import { api } from "@/lib/api";
 import { WS_OPEN_EVENT } from "@/lib/events";
+import { usePerson } from "@/lib/person";
 import type { SessionDrift } from "@/lib/types";
 
 /**
@@ -38,7 +39,11 @@ export function SessionDriftBanner({
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
+  // Repairing a session's file is the owner's business.
+  const person = usePerson();
+
   const refresh = useCallback(async () => {
+    if (person) return;
     try {
       const d = await api.sessionDrift(sessionKey);
       setDrift(d);
@@ -46,7 +51,7 @@ export function SessionDriftBanner({
       // Drift detection is advisory — a failure must never break the transcript.
       setDrift(null);
     }
-  }, [sessionKey]);
+  }, [sessionKey, person]);
 
   useEffect(() => {
     setNote(null);

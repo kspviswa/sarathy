@@ -139,6 +139,8 @@ export function FilesView({ initialFile }: { initialFile?: string | null }) {
           <div className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" /> Loading…
           </div>
+        ) : tree?.length === 0 ? (
+          <p className="p-3 text-sm text-muted-foreground">No files yet</p>
         ) : (
           <ul className="flex flex-col">
             {tree?.map((node) => (

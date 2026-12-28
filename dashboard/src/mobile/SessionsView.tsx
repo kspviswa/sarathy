@@ -8,6 +8,7 @@ import { SessionsPanel } from "@/components/SessionsPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import type { AskListMode } from "@/lib/ask";
 import { channelIcon } from "@/lib/channelIcons";
 import { cleanRenderedContent } from "@/lib/messageText";
 import {
@@ -62,11 +63,14 @@ function transcriptText(detail: SessionArchiveDetail): string {
 export function SessionsView({
   onOpenThread,
   onOpenAskThread,
+  only,
 }: {
   /** Hand the last user message back to the shell (see desktop SessionsView). */
   onOpenThread?: (text: string) => void;
   /** Open an Ask thread in the Ask canvas. */
   onOpenAskThread?: (threadId: string) => void;
+  /** Just one of the two lists (see SessionsPanel). */
+  only?: AskListMode;
 } = {}) {
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [detail, setDetail] = useState<SessionArchiveDetail | null>(null);
@@ -76,12 +80,13 @@ export function SessionsView({
   const [selectedChannel, setSelectedChannel] = useState<string | null>(null);
 
   useEffect(() => {
+    if (only === "asks") return;
     api
       .sessionsArchive()
       .then((res) => setSessions(res.sessions ?? []))
       .catch((err) => toast.error(err instanceof Error ? err.message : "Failed to load sessions"))
       .finally(() => setLoadingList(false));
-  }, []);
+  }, [only]);
 
   async function open(id: string) {
     setDetail(null);
@@ -159,16 +164,18 @@ export function SessionsView({
               <Copy className="size-3.5" />
               Copy
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => onOpenThread?.(lastUserMessage)}
-              disabled={!lastUserMessage}
-              data-testid="session-open-thread"
-            >
-              <SquarePen className="size-3.5" />
-              New thread
-            </Button>
+            {onOpenThread && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => onOpenThread?.(lastUserMessage)}
+                disabled={!lastUserMessage}
+                data-testid="session-open-thread"
+              >
+                <SquarePen className="size-3.5" />
+                New thread
+              </Button>
+            )}
           </div>
           {/* Keyed so opening another archive re-runs the fade (job 132 §E). */}
           <div key={detail.id} className="section-in flex flex-col gap-3">
@@ -201,6 +208,7 @@ export function SessionsView({
     <SessionsPanel
       testId="mobile-sessions"
       onOpenAsk={(threadId) => onOpenAskThread?.(threadId)}
+      only={only}
       chats={
         <div className="flex h-full flex-col">
           {/* The section is already named in the title bar; this row is the way back. */}

@@ -162,6 +162,11 @@ async def run_gateway(port: int = 18790, verbose: bool = False):
         runtime=runtime,
     )
 
+    from sarathy.config.loader import get_config_path
+    from sarathy.family import Family
+
+    Family(get_config_path().parent / "family", config).attach(agent)
+
     # Initialize background reviewer for idle-time learning
     from sarathy.session.review import BackgroundReviewer
     reviewer = BackgroundReviewer(

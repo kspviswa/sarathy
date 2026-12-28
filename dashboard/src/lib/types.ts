@@ -1,3 +1,4 @@
+import type { Person } from "./family";
 export interface OutboundMessage {
   type: "message";
   channel: string;
@@ -17,6 +18,8 @@ export interface MeResponse {
   deviceId: string;
   deviceName: string;
   version: string;
+  /** Set on a family member's device; the owner's has null. */
+  person?: Person | null;
 }
 
 /** A paired dashboard device (spec 128 §A). Never carries token_hash/key_fingerprint. */
@@ -29,6 +32,8 @@ export interface DeviceInfo {
   notificationsEnabled: boolean | null;
   /** True for the device making the request. */
   current: boolean;
+  /** The family member it belongs to, when it is not the owner's. */
+  person?: string;
 }
 
 export interface DevicesResponse {

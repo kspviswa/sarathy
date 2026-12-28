@@ -12,6 +12,7 @@ import aiohttp.web as web
 from loguru import logger
 
 from sarathy.bus.events import InboundMessage, OutboundMessage
+from sarathy.family import person_of
 from sarathy.voice.shruti_engine import ShrutiEngine
 from sarathy.voice.stt_config import DEFAULT_STT_MODEL_ID, normalize_stt_model_id
 from sarathy.voice.utterance_gate import utterance_passes_gate
@@ -39,10 +40,18 @@ _PARTIAL_INTERVAL_S = 0.7
 
 
 class VoiceCoordinator:
-    def __init__(self, channel: DashboardChannel):
+    def __init__(
+        self,
+        channel: DashboardChannel,
+        person: str | None = None,
+        shruti: ShrutiEngine | None = None,
+    ):
+        """One person's voice session; the owner's when ``person`` is None."""
         self.channel = channel
+        self.person = person
         self.woof = WoofEngine.singleton()
-        self.shruti = ShrutiEngine()
+        # The models are large, so everybody's sessions use the same two.
+        self.shruti = shruti or ShrutiEngine()
         self.session = VoiceSession()
         self._ws: web.WebSocketResponse | None = None
         self._device_id: str | None = None
@@ -72,6 +81,13 @@ class VoiceCoordinator:
         return msg.chat_id == self.session.session_id
 
     async def handle_outbound(self, msg: OutboundMessage) -> None:
+        # Every voice answer arrives at the owner's coordinator; a family member's
+        # belongs to theirs, which the chat id names.
+        if self.person is None and person_of(msg.chat_id):
+            other = self.channel.voice_for_chat(msg.chat_id)
+            if other is not None:
+                await other.handle_outbound(msg)
+            return
         if not self.is_live_for(msg) or self._ws is None or self._ws.closed:
             return
         meta = msg.metadata or {}
@@ -293,6 +309,9 @@ class VoiceCoordinator:
         self.session.stt_model = stt
         self.shruti.configure(stt)
         self.session.make_session_id()
+        if self.person:
+            # Who is speaking is part of the chat id: it decides whose Sarathy answers.
+            self.session.session_id = f"family:{self.person}:{self.session.session_id}"
 
         async def emit_prep(step: str, status: str, ms: int | None) -> None:
             body: dict[str, Any] = {"step": step, "status": status}
@@ -384,6 +403,14 @@ class VoiceCoordinator:
     async def _submit_utterance(self, text: str) -> None:
         if not self.session.is_live or not self._device_id:
             return
+        if self.person:
+            reason = self.channel._over_limit(self.person)
+            if reason:
+                await send_json(
+                    self._ws, "error", code="limit", message=reason, recoverable=True
+                )
+                await send_json(self._ws, "state", state="listening")
+                return
         self._turn_active = True
         self._reset_turn_tts_state()
         await send_json(self._ws, "state", state="thinking")
@@ -430,6 +457,8 @@ class VoiceCoordinator:
         sid = self.session.session_id
 
         async def unload() -> None:
+            if self.channel.other_voice_live(self):
+                return
             await asyncio.to_thread(self.woof.unload)
             await asyncio.to_thread(self.shruti.unload)
 
@@ -443,6 +472,13 @@ class VoiceCoordinator:
                 reason=reason,
             )
             await send_json(self._ws, "state", state="idle")
+
+    async def close(self) -> None:
+        """End the session and its connection: this person may not use voice now."""
+        ws = self._ws
+        await self.shutdown()
+        if ws is not None and not ws.closed:
+            await ws.close()
 
     async def shutdown(self) -> None:
         self.session.cancel_reaper()

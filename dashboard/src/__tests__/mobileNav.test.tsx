@@ -143,7 +143,7 @@ describe("Mobile nav: four tabs and More, nothing dropped", () => {
     vi.unstubAllGlobals();
   });
 
-  it("reaches all eight sections, four on the bar and four behind More", async () => {
+  it("reaches all nine sections, four on the bar and five behind More", async () => {
     render(<MobileApp />);
     const bar = await screen.findByTestId("mobile-tabbar");
     expect(bar.className).toContain("safe-bottom");
@@ -159,6 +159,7 @@ describe("Mobile nav: four tabs and More, nothing dropped", () => {
       "Settings",
       "Sessions",
       "Files",
+      "Family",
     ]);
   });
 

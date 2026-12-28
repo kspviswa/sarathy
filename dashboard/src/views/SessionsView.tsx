@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { api } from "@/lib/api";
+import type { AskListMode } from "@/lib/ask";
 import { channelIcon } from "@/lib/channelIcons";
 import { cleanRenderedContent } from "@/lib/messageText";
 import {
@@ -67,6 +68,7 @@ export function SessionsView({
   initialKey = null,
   onOpenThread,
   onOpenAskThread,
+  only,
 }: {
   /** Transcript to open as soon as the view mounts (archive id, else a key). */
   initialKey?: string | null;
@@ -78,12 +80,15 @@ export function SessionsView({
   onOpenThread?: (text: string) => void;
   /** Open an Ask thread in the Ask canvas. */
   onOpenAskThread?: (threadId: string) => void;
+  /** Just one of the two lists (see SessionsPanel). */
+  only?: AskListMode;
 } = {}) {
   return (
     <SessionsPanel
       testId="sessions-view"
       chats={<ChatsBrowser initialKey={initialKey} onOpenThread={onOpenThread} />}
       onOpenAsk={(threadId) => onOpenAskThread?.(threadId)}
+      only={only}
     />
   );
 }
@@ -331,21 +336,23 @@ function ChatsBrowser({
                     <Copy className="size-3.5" />
                     Copy
                   </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => onOpenThread?.(lastUserMessage)}
-                    disabled={!lastUserMessage}
-                    title={
-                      lastUserMessage
-                        ? "Continue this conversation in a new chat"
-                        : "No user message to carry over"
-                    }
-                    data-testid="session-open-thread"
-                  >
-                    <SquarePen className="size-3.5" />
-                    Open as new thread
-                  </Button>
+                  {onOpenThread && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onOpenThread?.(lastUserMessage)}
+                      disabled={!lastUserMessage}
+                      title={
+                        lastUserMessage
+                          ? "Continue this conversation in a new chat"
+                          : "No user message to carry over"
+                      }
+                      data-testid="session-open-thread"
+                    >
+                      <SquarePen className="size-3.5" />
+                      Open as new thread
+                    </Button>
+                  )}
                 </div>
                 {visible.length > 0 ? (
                   /* Keyed on the archive so opening a different past

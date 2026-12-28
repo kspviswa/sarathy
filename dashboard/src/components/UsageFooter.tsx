@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleDollarSign, Gauge, Tag, Zap } from "lucide-react";
 
 import { api } from "@/lib/api";
+import { usePerson } from "@/lib/person";
 import { formatTokens } from "@/lib/format";
 import type { SessionFooter } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -40,18 +41,20 @@ export function UsageFooter({
   className?: string;
 }) {
   const [data, setData] = useState<SessionFooter | null>(null);
+  // Tokens, cost and model names are for whoever runs Sarathy.
+  const person = usePerson();
 
   const load = useCallback(() => {
     // Defensive: the footer is decorative telemetry. If the endpoint is
     // missing or fails, keep rendering the chat rather than crashing it.
-    if (typeof api.sessionFooter !== "function") return;
+    if (person || typeof api.sessionFooter !== "function") return;
     api
       .sessionFooter(sessionKey)
       .then((d) => setData(d))
       .catch(() => {
         /* telemetry is best-effort; keep the last good value */
       });
-  }, [sessionKey]);
+  }, [sessionKey, person]);
 
   useEffect(() => {
     load();

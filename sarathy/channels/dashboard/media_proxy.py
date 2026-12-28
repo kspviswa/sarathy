@@ -175,6 +175,8 @@ def is_public_address(ip: str) -> bool:
         or addr.is_multicast
         or addr.is_reserved
         or addr.is_unspecified
+        # The tailnet (100.64.0.0/10) is not "private" to Python, only not global.
+        or not addr.is_global
     ):
         return False
     return True

@@ -2,6 +2,7 @@ import {
   AudioLines,
   Folder,
   History,
+  House,
   ListChecks,
   MessageCircle,
   Settings,
@@ -25,5 +26,6 @@ export const SECTION_ICONS: Record<NavSection, LucideIcon> = {
   sessions: History,
   files: Folder,
   jobs: ListChecks,
+  family: House,
   settings: Settings,
 };

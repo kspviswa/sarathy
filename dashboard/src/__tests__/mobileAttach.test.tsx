@@ -90,7 +90,7 @@ function fileInput(): HTMLInputElement {
 
 describe("Mobile attach — the device picker actually opens", () => {
   it("the paperclip opens the source sheet", async () => {
-    render(<MobileChatView {...defaultProps} />);
+    render(<MobileChatView {...defaultProps} onBrowseFiles={vi.fn()} />);
 
     expect(screen.queryByTestId("mobile-attach-sheet")).not.toBeInTheDocument();
 

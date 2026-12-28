@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { JobDetail } from "@/components/JobDetail";
 import { JobList, jobStatusLabel } from "@/components/JobStatus";
+import { usePerson } from "@/lib/person";
 import { api } from "@/lib/api";
 import type { Job, JobDetailResponse } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,7 @@ const STATUS_ORDER = [
 ];
 
 export function JobsView() {
+  const person = usePerson();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>("all");
@@ -154,7 +156,9 @@ export function JobsView() {
               <>
                 <p className="text-sm font-medium">No jobs yet</p>
                 <p className="mt-1 max-w-xs text-sm text-muted-foreground">
-                  Ask Sarathy in chat to do something longer, and you can follow it here.
+                  {person
+                    ? "When Sarathy is working on something longer, you can follow it here."
+                    : "Ask Sarathy in chat to do something longer, and you can follow it here."}
                 </p>
               </>
             ) : (

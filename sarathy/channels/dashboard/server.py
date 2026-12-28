@@ -40,12 +40,15 @@ from sarathy.channels.dashboard.auth import (
     merge_config,
     redact_config,
 )
+from sarathy.channels.dashboard.family_api import FamilyApi, media_inside, plain, refusal
 from sarathy.channels.dashboard.media_proxy import (
     CACHE_MAX_AGE_S,
     MediaProxy,
     ProxyError,
 )
+from sarathy.config.loader import get_config_path
 from sarathy.config.schema import ChannelsConfig, DashboardConfig
+from sarathy.family import Family, chat_key, own_key, person_of
 from sarathy.session.manager import channel_for_key
 from sarathy.voice.coordinator import VoiceCoordinator
 
@@ -88,6 +91,8 @@ ASK_MODES = ("speed", "balanced", "quality")
 ASK_SOURCES = ("web", "discussions", "academic")
 # How long the gateway waits for the upstream connection before giving up.
 ASK_CONNECT_TIMEOUT_S = 5
+# How the engine confirms that it used the profile in the request (family Ask).
+ASK_PROFILE_HEADER = "X-Ask-Profile"
 # Chunk size for the relay. Small enough to feel live, large enough to be cheap.
 ASK_CHUNK_SIZE = 4096
 # The roles the research engine's `history` accepts.
@@ -948,6 +953,8 @@ class DashboardChannel(BaseChannel):
         self._notify_cursor: dict[str, int] = {}
         self._notify_seq: int = 0
         self._ws_devices: dict[web.WebSocketResponse, str | None] = {}
+        # The sockets of family members. Everything else is the owner's.
+        self._ws_people: dict[web.WebSocketResponse, str] = {}
         # In-flight Ask streams, keyed by the session that asked. `/api/ask/stop`
         # aborts the upstream request through this handle (spec 145 §E).
         self._ask_streams: dict[str, aiohttp.ClientResponse] = {}
@@ -955,6 +962,20 @@ class DashboardChannel(BaseChannel):
         # that never gets an Ask must not litter the state directory.
         self._ask_store: AskStore | None = None
         self._voice = VoiceCoordinator(self)
+        # Family (sarathy.family): shared with the agent, which answers their chats.
+        family = getattr(agent, "family", None)
+        if not isinstance(family, Family):
+            if self.config_path:
+                state = self.config_path.parent
+            elif devices_path is not None:
+                state = Path(devices_path).parent
+            else:
+                state = get_config_path().parent
+            family = Family(state / "family")
+        self.family = family
+        self._family_api = FamilyApi(self)
+        self._family_ask: dict[str, AskStore] = {}
+        self._family_voice: dict[str, VoiceCoordinator] = {}
         self._extra_mounts: list = []
         # Set by the channel manager when clients are enabled.
         self.clients = None
@@ -1010,6 +1031,8 @@ class DashboardChannel(BaseChannel):
             self._notify_seq = 0
         if not hasattr(self, "_ws_devices"):
             self._ws_devices = {}
+        if not hasattr(self, "_ws_people"):
+            self._ws_people = {}
         if not hasattr(self, "_pending_notify"):
             self._pending_notify = deque(maxlen=_NOTIFY_BACKLOG)
         if not hasattr(self, "_outbox_path"):
@@ -1137,6 +1160,8 @@ class DashboardChannel(BaseChannel):
         self._runner = None
         if getattr(self, "_voice", None):
             await self._voice.shutdown()
+            for voice in self._family_voice.values():
+                await voice.shutdown()
         logger.info("Dashboard channel stopped")
 
     async def send(self, msg: OutboundMessage) -> None:
@@ -1158,6 +1183,11 @@ class DashboardChannel(BaseChannel):
         if voice is not None and voice.is_live_for(msg):
             await voice.handle_outbound(msg)
 
+        # A family member's frame goes to their devices, under the name their page
+        # knows the chat by.
+        person = person_of(msg.chat_id)
+        shown_id = msg.chat_id.partition(f"family:{person}:")[2] if person else msg.chat_id
+
         # Server-owned turn frames (spec 127 §A.2). The end frame also flushes
         # any media buffered during the turn into the transcript.
         if metadata.get("_turn_state"):
@@ -1170,11 +1200,12 @@ class DashboardChannel(BaseChannel):
                     {
                         "type": "turn_state",
                         "channel": msg.channel,
-                        "chatId": msg.chat_id,
+                        "chatId": shown_id,
                         "turn": turn,
                     },
                     ensure_ascii=False,
-                )
+                ),
+                person=person,
             )
             return
 
@@ -1218,7 +1249,7 @@ class DashboardChannel(BaseChannel):
             {
                 "type": "message",
                 "channel": msg.channel,
-                "chatId": msg.chat_id,
+                "chatId": shown_id,
                 "content": msg.content,
                 "media": media,
                 "replyTo": msg.reply_to,
@@ -1226,7 +1257,7 @@ class DashboardChannel(BaseChannel):
             },
             ensure_ascii=False,
         )
-        await self._broadcast(payload)
+        await self._broadcast(payload, person=person)
 
     # ------------------------------------------------------------------ turn helpers
 
@@ -1279,10 +1310,12 @@ class DashboardChannel(BaseChannel):
     async def _flush_pending_media(self, key: str) -> None:
         """Persist media buffered during a finished turn into the transcript."""
         pending = self._pending_media.pop(key, None)
-        if not pending or self.session_manager is None:
+        person = person_of(key.partition(":")[2])
+        manager = self.family.sessions(person) if person else self.session_manager
+        if not pending or manager is None:
             return
         try:
-            session = self.session_manager.get_or_create(key)
+            session = manager.get_or_create(key)
             for item in pending:
                 session.add_message(
                     "assistant",
@@ -1290,13 +1323,19 @@ class DashboardChannel(BaseChannel):
                     media=item["media"],
                     turn_id=item.get("turn_id"),
                 )
-            self.session_manager.save(session)
+            manager.save(session)
         except Exception as e:
             logger.warning("failed to persist outbound media for {}: {}", key, e)
 
-    async def _broadcast(self, payload: str) -> None:
-        """Write a pre-serialized frame to every live client, pruning dead ones."""
+    async def _broadcast(self, payload: str, person: str | None = None) -> None:
+        """Write a pre-serialized frame to every live client, pruning dead ones.
+
+        To the owner's clients, or with ``person`` to that family member's only.
+        """
+        people = getattr(self, "_ws_people", {})
         for ws in list(self._ws_clients):
+            if people.get(ws) != person:
+                continue
             try:
                 await ws.send_str(payload)
             except Exception:
@@ -1337,7 +1376,7 @@ class DashboardChannel(BaseChannel):
 
         connected: dict[str, web.WebSocketResponse] = {}
         for ws, dev in self._ws_devices.items():
-            if dev:
+            if dev and ws not in getattr(self, "_ws_people", {}):
                 connected[dev] = ws
         targets = set(self._notify_cursor) | set(connected)
 
@@ -1420,10 +1459,70 @@ class DashboardChannel(BaseChannel):
 
         return load_config(self.config_path)
 
-    def _workspace_root(self) -> Path:
+    # Whose things a request is about: the person asking, or the one the owner is
+    # looking at. None is the owner.
+
+    @staticmethod
+    def _subject(request: web.Request | None) -> str | None:
+        if request is None:
+            return None
+        pid = request.get("person") or request.match_info.get("pid")
+        return pid if isinstance(pid, str) else None
+
+    def _person_view(self, pid: str | None) -> dict | None:
+        person = self.family.people.get(pid)
+        return {k: person[k] for k in ("id", "name", "tabs", "paused")} if person else None
+
+    def _sessions_of(self, request: web.Request):
+        pid = self._subject(request)
+        return self.family.sessions(pid) if pid else self.session_manager
+
+    def _real_key(self, request: web.Request, key: str) -> str:
+        pid = self._subject(request)
+        return chat_key(pid, key) if pid and key else key
+
+    def _shown_key(self, request: web.Request, key: str) -> str:
+        pid = self._subject(request)
+        return own_key(pid, key) if pid else key
+
+    def _media_dir(self, request: web.Request) -> Path:
+        pid = self._subject(request)
+        return self.family.people.workspace(pid) / "media" if pid else _MEDIA_DIR
+
+    def _over_limit(self, pid: str) -> str | None:
+        """Count a question of this person's; the reason when they have none left."""
+        if self.family.people.spend(pid):
+            return None
+        return "You've used today's questions. More tomorrow."
+
+    async def _family_changed(self, pid: str) -> None:
+        """Make a change to a person count now, for what they have open too."""
+        person = self.family.people.get(pid)
+        off = person is None or person["paused"]
+        voice = self._family_voice.get(pid)
+        if voice is not None and (off or "voice" not in person["tabs"]):
+            del self._family_voice[pid]
+            await voice.close()
+        if off or not {"chat", "voice"} & set(person["tabs"]):
+            await self.family.forget(pid)
+        if person is None:
+            self._family_ask.pop(pid, None)
+        frame = json.dumps({"type": "access"})
+        await self._broadcast(frame, person=pid)
+        for ws, device in list(self._ws_devices.items()):
+            # A removed device keeps nothing open; its page finds out on reconnect.
+            if self._ws_people.get(ws) == pid and self._registry.person_of(device or "") != pid:
+                await ws.close()
+
+    def _workspace_root(self, request: web.Request | None = None) -> Path:
+        pid = self._subject(request)
+        if pid:
+            root = self.family.people.workspace(pid) / "files"
+            root.mkdir(parents=True, exist_ok=True)
+            return root
         return self._load_full_config().workspace_path
 
-    def _safe_workspace_path(self, rel: str) -> Path:
+    def _safe_workspace_path(self, rel: str, request: web.Request | None = None) -> Path:
         """Resolve a workspace-relative path, tolerating absolute paths.
 
         Job rows written by some callers (consult follow-ups) store an ABSOLUTE
@@ -1432,7 +1531,7 @@ class DashboardChannel(BaseChannel):
         the Jobs tab showed no spec for those jobs. Absolute paths are accepted
         only when they resolve inside the workspace.
         """
-        root = self._workspace_root().resolve()
+        root = self._workspace_root(request).resolve()
         raw = Path(rel)
         p = (raw if raw.is_absolute() else root / raw).resolve()
         if root != p and root not in p.parents:
@@ -1512,6 +1611,19 @@ class DashboardChannel(BaseChannel):
                     web.json_response({"error": "unauthorized"}, status=401)
                 )
             request["device_id"] = device_id
+            pid = self._registry.person_of(device_id)
+            if pid:
+                person = self.family.people.get(pid)
+                if person is None:
+                    return self._with_security_headers(
+                        web.json_response({"error": "unauthorized"}, status=401)
+                    )
+                request["person"] = pid
+                reason = refusal(person, request)
+                if reason:
+                    return self._with_security_headers(
+                        web.json_response({"error": reason, "code": "no_access"}, status=403)
+                    )
             used_token = header_token
 
             ip = request.remote or ""
@@ -1672,12 +1784,33 @@ class DashboardChannel(BaseChannel):
         app.router.add_post("/api/clients/{id}/{action:accept|reject|revoke}", self._api_client_decide)
         app.router.add_delete("/api/clients/{id}", self._api_client_forget)
 
+        self._family_api.mount(app)
         app.router.add_get("/ws", self._ws_handler)
         app.router.add_get("/ws/voice", self._ws_voice_handler)
         app.router.add_get("/api/voice/model/{name}", self._api_voice_model)
 
     async def _ws_voice_handler(self, request: web.Request) -> web.WebSocketResponse:
-        return await self._voice._ws_voice_handler(request)
+        return await self._voice_of(request)._ws_voice_handler(request)
+
+    def _voice_of(self, request: web.Request) -> VoiceCoordinator:
+        pid = request.get("person")
+        if not pid:
+            return self._voice
+        if pid not in self._family_voice:
+            self._family_voice[pid] = VoiceCoordinator(self, person=pid, shruti=self._voice.shruti)
+        return self._family_voice[pid]
+
+    def voice_for_chat(self, chat_id: str) -> VoiceCoordinator | None:
+        """The voice session an answer belongs to; None when it is gone."""
+        pid = person_of(chat_id)
+        return self._family_voice.get(pid) if pid else self._voice
+
+    def other_voice_live(self, voice: VoiceCoordinator) -> bool:
+        """Whether somebody else is talking: the speech engines are shared."""
+        return any(
+            v is not voice and v.session.is_live
+            for v in (self._voice, *self._family_voice.values())
+        )
 
     async def _api_voice_model(self, request: web.Request) -> web.StreamResponse:
         """Stream a Shruti model blob for client-side WASM STT (spec 173 / 174)."""
@@ -1796,13 +1929,21 @@ class DashboardChannel(BaseChannel):
         except Exception:
             return web.json_response({"error": "invalid body"}, status=400)
 
-        key = (data.get("key") or "").strip()
-        if not is_valid_pairing_key(key, self.config_path):
+        invite = str(data.get("invite") or "").strip()
+        pid = self.family.people.redeem(invite) if invite else None
+        key = invite or (data.get("key") or "").strip()
+        if invite and not pid:
+            self._record_failure(ip)
+            return web.json_response(
+                {"error": "This link has expired or was already used. Ask for a new one."},
+                status=401,
+            )
+        if not invite and not is_valid_pairing_key(key, self.config_path):
             self._record_failure(ip)
             return web.json_response({"error": "invalid pairing key"}, status=401)
 
         name = (data.get("deviceName") or "").strip()
-        token, device_id = self._registry.register(key, name)
+        token, device_id = self._registry.register(key, name, person=pid)
         logger.info("Dashboard device paired: {}", device_id)
         resp = web.json_response({"token": token, "deviceId": device_id})
         self._set_media_cookie(resp, request, token)
@@ -1820,6 +1961,8 @@ class DashboardChannel(BaseChannel):
                 "deviceId": device_id,
                 "deviceName": (device or {}).get("name", ""),
                 "version": __version__,
+                # None: the owner. Otherwise the screens show this person's tabs only.
+                "person": self._person_view(request.get("person")),
             }
         )
         # Refresh the media cookie for already-paired devices (they hold their
@@ -1884,6 +2027,9 @@ class DashboardChannel(BaseChannel):
                     "current": device_id == current,
                 }
             )
+            if dev.get("person"):
+                person = self.family.people.get(dev["person"]) or {}
+                devices[-1]["person"] = person.get("name") or dev["person"]
         devices.sort(key=lambda d: d.get("lastSeen") or 0, reverse=True)
         return web.json_response({"devices": devices})
 
@@ -1975,6 +2121,7 @@ class DashboardChannel(BaseChannel):
         session_key: str | None = None,
         provider_role: str | None = None,
         quotes: list[dict[str, str]] | None = None,
+        person: str | None = None,
     ) -> InboundMessage:
         metadata: dict = {"device_id": device_id}
         if reply_to:
@@ -1985,6 +2132,10 @@ class DashboardChannel(BaseChannel):
             metadata["quotes"] = quotes
         effective_key = session_key or DASHBOARD_SESSION_KEY
         chat_id = session_key or "console"
+        if person:
+            # The person comes from the device that is asking, never from its request.
+            effective_key = chat_key(person, effective_key)
+            chat_id = effective_key.partition(":")[2]
         return InboundMessage(
             channel=self.name,
             sender_id=f"dashboard:{device_id}",
@@ -2006,6 +2157,19 @@ class DashboardChannel(BaseChannel):
         session_key = data.get("session_key") or None
         provider_role = data.get("provider_role")
         quotes = normalize_quotes(data.get("quotes"))
+        pid = request.get("person")
+        if pid:
+            provider_role = None
+            content = plain(content)
+            quotes = [{**q, "text": plain(q["text"])} for q in quotes]
+            if not isinstance(media_paths, list) or not media_inside(
+                media_paths, self._media_dir(request)
+            ):
+                return web.json_response({"error": "invalid attachment"}, status=400)
+            if (content or media_paths) and not content.startswith("/"):
+                reason = self._over_limit(pid)
+                if reason:
+                    return web.json_response({"error": reason}, status=429)
         if not content and not media_paths:
             return web.json_response({"error": "empty message"}, status=400)
         if media_paths:
@@ -2028,6 +2192,7 @@ class DashboardChannel(BaseChannel):
                 session_key=session_key,
                 provider_role=provider_role,
                 quotes=quotes or None,
+                person=pid,
             )
         )
         return web.json_response({"ok": True})
@@ -2038,7 +2203,7 @@ class DashboardChannel(BaseChannel):
         except Exception:
             data = {}
         session_key = (data or {}).get("session_key") or None
-        await self.bus.publish_inbound(self._inbound("/stop", request.get("device_id", ""), session_key=session_key))
+        await self.bus.publish_inbound(self._inbound("/stop", request.get("device_id", ""), session_key=session_key, person=request.get("person")))
         return web.json_response({"ok": True})
 
     # ------------------------------------------------------------------ ask api
@@ -2113,7 +2278,10 @@ class DashboardChannel(BaseChannel):
             raw_sources = ["web"]
         sources = [s for s in raw_sources if s in ASK_SOURCES] or ["web"]
 
-        session_key = str(data.get("session_key") or DASHBOARD_SESSION_KEY)
+        session_key = self._real_key(
+            request, str(data.get("session_key") or DASHBOARD_SESSION_KEY)
+        )
+        pid = request.get("person")
 
         # The conversation the answer is grounded in (spec 146 §E).
         #
@@ -2160,6 +2328,23 @@ class DashboardChannel(BaseChannel):
             "timezone": ask_timezone,
         }
 
+        if pid:
+            # Somebody else is asking: the engine has to use THIS profile, and leave
+            # the owner's PROFILE.md and memories alone. An engine that cannot do
+            # that would answer with the owner's details, so it must say that it did
+            # (checked on the response) before a word of it is passed on.
+            person = self.family.people.get(pid) or {}
+            payload_body["enableMemories"] = False
+            payload_body["profileSource"] = "request"
+            payload_body["userProfile"] = {
+                "name": person.get("name", ""),
+                "location": person.get("city", ""),
+                "aboutMe": person.get("note", ""),
+            }
+            reason = self._over_limit(pid)
+            if reason:
+                return web.json_response({"error": {"message": reason}}, status=429)
+
         payload = json.dumps(payload_body).encode("utf-8")
 
         backend_url = self._ask_backend_url()
@@ -2194,6 +2379,18 @@ class DashboardChannel(BaseChannel):
                 {"error": {"message": "ask backend unavailable"}}, status=503
             )
 
+        if pid and upstream.headers.get(ASK_PROFILE_HEADER) != "request":
+            upstream.close()
+            await client.close()
+            logger.error(
+                "The Ask engine does not support other people's profiles yet, so family "
+                "Ask is off. See doc/family-ask-engine.md."
+            )
+            return web.json_response(
+                {"error": {"message": "Ask isn't ready for family yet. Tell the owner to update the Ask engine."}},
+                status=503,
+            )
+
         response = web.StreamResponse(
             status=200,
             headers={
@@ -2224,7 +2421,7 @@ class DashboardChannel(BaseChannel):
                 return
             recorded = True
             try:
-                self._ask_store_instance().add_turn(
+                self._ask_store_instance(request).add_turn(
                     thread_id,
                     accumulator.turn(
                         query=query,
@@ -2282,7 +2479,9 @@ class DashboardChannel(BaseChannel):
             data = await request.json()
         except Exception:
             data = {}
-        session_key = str((data or {}).get("session_key") or DASHBOARD_SESSION_KEY)
+        session_key = self._real_key(
+            request, str((data or {}).get("session_key") or DASHBOARD_SESSION_KEY)
+        )
 
         upstream = self._ask_streams.pop(session_key, None)
         if upstream is not None:
@@ -2394,7 +2593,9 @@ class DashboardChannel(BaseChannel):
         try:
             if "application/json" in content_type:
                 data_out = json.loads(body)
-                self._record_ask_media(thread_id, turn_id, kind, data_out)
+                self._record_ask_media(
+                    self._ask_store_instance(request), thread_id, turn_id, kind, data_out
+                )
                 return web.json_response(data_out, status=200)
             return web.Response(body=body, status=200, content_type=content_type)
         except Exception as err:
@@ -2402,7 +2603,7 @@ class DashboardChannel(BaseChannel):
             return web.json_response({"error": "ask backend unavailable", "code": "backend_unavailable"}, status=502)
 
     def _record_ask_media(
-        self, thread_id: str, turn_id: str, kind: str, data_out: object
+        self, store: AskStore, thread_id: str, turn_id: str, kind: str, data_out: object
     ) -> None:
         """Attach the media of one turn to the stored turn. Never raises.
 
@@ -2420,7 +2621,7 @@ class DashboardChannel(BaseChannel):
         if not items:
             return
         try:
-            self._ask_store_instance().merge_turn_media(
+            store.merge_turn_media(
                 thread_id, turn_id, "image" if kind == "images" else "video", items
             )
         except Exception as err:
@@ -2428,13 +2629,23 @@ class DashboardChannel(BaseChannel):
 
     # ------------------------------------------------------------- ask threads api
 
-    def _ask_store_instance(self) -> AskStore:
-        """The Ask thread store — created on first use.
+    def _ask_store_for(self, pid: str) -> AskStore:
+        if pid not in self._family_ask:
+            self._family_ask[pid] = AskStore(
+                self.family.people.workspace(pid) / "ask" / "threads.db"
+            )
+        return self._family_ask[pid]
+
+    def _ask_store_instance(self, request: web.Request | None = None) -> AskStore:
+        """The Ask thread store — created on first use, one per person.
 
         The path follows the gateway's own state directory: the config's
         directory when there is one (that is ``~/.sarathy`` in production),
         the default state directory otherwise. Never a literal.
         """
+        pid = self._subject(request)
+        if pid:
+            return self._ask_store_for(pid)
         if self._ask_store is None:
             if self.config_path:
                 path = Path(self.config_path).parent / "ask" / "threads.db"
@@ -2469,9 +2680,12 @@ class DashboardChannel(BaseChannel):
             return self._ask_error("not found", "not_found", 404)
         group_filter = request.query.get("groupId")
         try:
-            store = self._ask_store_instance()
+            store = self._ask_store_instance(request)
             if group_filter is None:
-                threads = store.list_threads()
+                # Only the owner, looking at a person, sees what that person deleted.
+                threads = store.list_threads(
+                    with_hidden="pid" in request.match_info and not request.get("person")
+                )
             elif not group_filter.strip():
                 threads = store.list_threads(uncategorized=True)
             else:
@@ -2511,7 +2725,7 @@ class DashboardChannel(BaseChannel):
         if group_id == _ASK_BAD_GROUP:
             return self._ask_error("invalid group", "invalid_group", 400)
 
-        store = self._ask_store_instance()
+        store = self._ask_store_instance(request)
         if group_id and store.get_group(group_id) is None:
             return self._ask_error("unknown group", "unknown_group", 400)
 
@@ -2530,7 +2744,9 @@ class DashboardChannel(BaseChannel):
             return self._ask_error("not found", "not_found", 404)
         thread_id = request.match_info.get("thread_id", "")
         try:
-            stored = self._ask_store_instance().get_thread(thread_id)
+            stored = self._ask_store_instance(request).get_thread(thread_id)
+            if stored and stored["thread"]["deleted"] and request.get("person"):
+                stored = None
         except Exception as err:
             logger.warning("Could not read the Ask thread {}: {}", thread_id, err)
             return self._ask_error("ask threads unavailable", "store_unavailable", 503)
@@ -2566,7 +2782,7 @@ class DashboardChannel(BaseChannel):
         rename = isinstance(raw_title, str) and raw_title.strip() != ""
         wants_move = "groupId" in data
 
-        store = self._ask_store_instance()
+        store = self._ask_store_instance(request)
         if wants_move and group_id and store.get_group(group_id) is None:
             return self._ask_error("unknown group", "unknown_group", 400)
 
@@ -2592,7 +2808,12 @@ class DashboardChannel(BaseChannel):
             return self._ask_error("not found", "not_found", 404)
         thread_id = request.match_info.get("thread_id", "")
         try:
-            deleted = self._ask_store_instance().delete_thread(thread_id)
+            store = self._ask_store_instance(request)
+            deleted = (
+                store.hide_thread(thread_id)
+                if request.get("person")
+                else store.delete_thread(thread_id)
+            )
         except Exception as err:
             logger.warning("Could not delete the Ask thread {}: {}", thread_id, err)
             return self._ask_error("ask threads unavailable", "store_unavailable", 503)
@@ -2607,7 +2828,7 @@ class DashboardChannel(BaseChannel):
         if self._ask_disabled():
             return self._ask_error("not found", "not_found", 404)
         try:
-            groups = self._ask_store_instance().list_groups()
+            groups = self._ask_store_instance(request).list_groups()
         except Exception as err:
             logger.warning("Could not list the Ask groups: {}", err)
             return self._ask_error("ask groups unavailable", "store_unavailable", 503)
@@ -2634,7 +2855,7 @@ class DashboardChannel(BaseChannel):
         description = str(data.get("description") or "").strip()
 
         try:
-            group = self._ask_store_instance().create_group(name, description)
+            group = self._ask_store_instance(request).create_group(name, description)
         except Exception as err:
             logger.warning("Could not create the Ask group: {}", err)
             return self._ask_error("ask groups unavailable", "store_unavailable", 503)
@@ -2646,7 +2867,7 @@ class DashboardChannel(BaseChannel):
             return self._ask_error("not found", "not_found", 404)
         group_id = request.match_info.get("group_id", "")
         try:
-            group = self._ask_store_instance().get_group(group_id)
+            group = self._ask_store_instance(request).get_group(group_id)
         except Exception as err:
             logger.warning("Could not read the Ask group {}: {}", group_id, err)
             return self._ask_error("ask groups unavailable", "store_unavailable", 503)
@@ -2673,7 +2894,7 @@ class DashboardChannel(BaseChannel):
         name = data.get("name")
         description = data.get("description")
         try:
-            group = self._ask_store_instance().update_group(
+            group = self._ask_store_instance(request).update_group(
                 group_id,
                 name=str(name).strip() if isinstance(name, str) else None,
                 description=str(description).strip() if isinstance(description, str) else None,
@@ -2695,7 +2916,7 @@ class DashboardChannel(BaseChannel):
             return self._ask_error("not found", "not_found", 404)
         group_id = request.match_info.get("group_id", "")
         try:
-            deleted = self._ask_store_instance().delete_group(group_id)
+            deleted = self._ask_store_instance(request).delete_group(group_id)
         except Exception as err:
             logger.warning("Could not delete the Ask group {}: {}", group_id, err)
             return self._ask_error("ask groups unavailable", "store_unavailable", 503)
@@ -2727,8 +2948,9 @@ class DashboardChannel(BaseChannel):
         original = field.filename or "upload"
         ext = Path(original).suffix.lower() or ""
         unique_name = f"{uuid.uuid4().hex[:16]}{ext}"
-        _MEDIA_DIR.mkdir(parents=True, exist_ok=True)
-        dest = _MEDIA_DIR / unique_name
+        media_dir = self._media_dir(request)
+        media_dir.mkdir(parents=True, exist_ok=True)
+        dest = media_dir / unique_name
 
         size = 0
         max_size = 20 * 1024 * 1024
@@ -2755,8 +2977,12 @@ class DashboardChannel(BaseChannel):
         except Exception:
             return web.json_response({"error": "invalid path"}, status=400)
 
-        media_root = _MEDIA_DIR.resolve()
-        if resolved != media_root and media_root not in resolved.parents:
+        roots = [self._media_dir(request).resolve()]
+        if not request.get("person"):
+            # The owner reads family chats, pictures included.
+            people = self.family.people
+            roots += [people.workspace(p["id"]).resolve() / "media" for p in people.list()]
+        if not any(resolved == root or root in resolved.parents for root in roots):
             return web.json_response({"error": "forbidden"}, status=403)
         if not resolved.is_file():
             return web.json_response({"error": "not found"}, status=404)
@@ -3121,13 +3347,16 @@ class DashboardChannel(BaseChannel):
 
     # ------------------------------------------------------------------ sessions api
 
-    def _archive_dir(self) -> Path:
+    def _archive_dir(self, request: web.Request | None = None) -> Path:
         """Directory the session manager archives transcripts into.
 
         Prefers the MANAGER's workspace over the config default, because that
         is where `Session._get_archive_dir` writes: listing a different
         directory would show an empty archive even when files exist.
         """
+        pid = self._subject(request)
+        if pid:
+            return self.family.people.workspace(pid) / "archived_sessions"
         workspace = getattr(self.session_manager, "workspace", None)
         root = Path(workspace) if workspace else self._workspace_root()
         return root / "archived_sessions"
@@ -3221,9 +3450,10 @@ class DashboardChannel(BaseChannel):
         shape is frozen — the archive browser reads `/api/sessions/archive`
         instead.
         """
-        if not self.session_manager:
+        manager = self._sessions_of(request)
+        if not manager:
             return web.json_response({"error": "sessions unavailable"}, status=503)
-        sessions = self.session_manager.list_sessions()
+        sessions = manager.list_sessions()
 
         for info in sessions:
             key = info.get("key")
@@ -3231,8 +3461,9 @@ class DashboardChannel(BaseChannel):
             info.setdefault("messageCount", 0)
             if not key:
                 continue
+            info["key"] = self._shown_key(request, key)
             try:
-                session = self.session_manager.read_session(key)
+                session = manager.read_session(key)
             except Exception:
                 continue
             if session is None:
@@ -3785,7 +4016,7 @@ class DashboardChannel(BaseChannel):
         if not self.session_manager:
             return web.json_response({"error": "sessions unavailable"}, status=503)
 
-        archive_dir = self._archive_dir()
+        archive_dir = self._archive_dir(request)
         try:
             paths = sorted(archive_dir.glob("session-*.jsonl"))
         except OSError as e:
@@ -3800,7 +4031,7 @@ class DashboardChannel(BaseChannel):
                 logger.warning("Skipping unreadable archive {}: {}", path.name, e)
                 continue
 
-            key = str(metadata.get("key") or path.stem)
+            key = self._shown_key(request, str(metadata.get("key") or path.stem))
             # Fall back to the filename stamp when the metadata line is missing
             # or truncated — the file name always carries the archive time.
             fallback_ts = self._archive_timestamp(path.name)
@@ -3876,7 +4107,7 @@ class DashboardChannel(BaseChannel):
         ):
             return web.json_response({"error": "invalid archive file"}, status=400)
 
-        archive_dir = self._archive_dir()
+        archive_dir = self._archive_dir(request)
         path = archive_dir / name
         try:
             if not path.is_file() or path.parent.resolve() != archive_dir.resolve():
@@ -3890,7 +4121,7 @@ class DashboardChannel(BaseChannel):
             logger.warning("Could not read archive {}: {}", name, e)
             return web.json_response({"error": "archive not found"}, status=404)
 
-        key = str(metadata.get("key") or path.stem)
+        key = self._shown_key(request, str(metadata.get("key") or path.stem))
         entries = [e for e in (self._transcript_entry(m) for m in messages) if e is not None]
         return web.json_response(
             {
@@ -3915,7 +4146,7 @@ class DashboardChannel(BaseChannel):
         key = request.query.get("key", "")
         if not key:
             return web.json_response({"error": "missing key"}, status=400)
-        session = self.session_manager.read_session(key)
+        session = self._sessions_of(request).read_session(self._real_key(request, key))
         if session is None:
             return web.json_response({"error": "session not found"}, status=404)
 
@@ -3925,7 +4156,7 @@ class DashboardChannel(BaseChannel):
                 "key": key,
                 "createdAt": session.created_at.isoformat(),
                 "messages": messages,
-                "turn": self._session_turn_block(key),
+                "turn": self._session_turn_block(self._real_key(request, key)),
             }
         )
 
@@ -4049,7 +4280,7 @@ class DashboardChannel(BaseChannel):
         terminal frame can never strand the UI in a "streaming" state.
         """
         key = request.query.get("key") or DASHBOARD_SESSION_KEY
-        return web.json_response(self._session_turn_block(key))
+        return web.json_response(self._session_turn_block(self._real_key(request, key)))
 
     async def _api_session_new(self, request: web.Request) -> web.Response:
         if not self.session_manager:
@@ -4061,7 +4292,8 @@ class DashboardChannel(BaseChannel):
         key = (data.get("key") or "").strip()
         if not key:
             return web.json_response({"error": "missing key"}, status=400)
-        self.session_manager._create_new_session(key)
+        key = self._real_key(request, key)
+        self._sessions_of(request)._create_new_session(key)
         # Advance the usage epoch so the fresh session starts a new cost
         # bucket — otherwise the footer keeps reading the PREVIOUS session's
         # last usage event (Telegram's /new does the same in agent/loop.py).
@@ -4090,7 +4322,7 @@ class DashboardChannel(BaseChannel):
     # ------------------------------------------------------------------ workspace api
 
     async def _api_workspace_tree(self, request: web.Request) -> web.Response:
-        root = self._workspace_root()
+        root = self._workspace_root(request)
         if not root.exists():
             return web.json_response({"root": str(root), "tree": []})
         try:
@@ -4134,7 +4366,7 @@ class DashboardChannel(BaseChannel):
     async def _api_workspace_get(self, request: web.Request) -> web.Response:
         rel = request.query.get("path", "")
         try:
-            path = self._safe_workspace_path(rel)
+            path = self._safe_workspace_path(rel, request)
         except ValueError as e:
             return web.json_response({"error": str(e)}, status=400)
         if not path.is_file():
@@ -4157,7 +4389,7 @@ class DashboardChannel(BaseChannel):
         if content is None or len(str(content)) > MAX_FILE_BYTES:
             return web.json_response({"error": "invalid content"}, status=400)
         try:
-            path = self._safe_workspace_path(rel)
+            path = self._safe_workspace_path(rel, request)
         except ValueError as e:
             return web.json_response({"error": str(e)}, status=400)
         try:
@@ -4447,6 +4679,7 @@ class DashboardChannel(BaseChannel):
         commands the agent actually implements.
         """
         from sarathy.agent.builtin_commands import BUILTIN_COMMANDS
+        from sarathy.family.loop import COMMANDS as FAMILY_COMMANDS
 
         commands = [
             {
@@ -4456,6 +4689,7 @@ class DashboardChannel(BaseChannel):
                 "hasStatus": cmd.has_status,
             }
             for cmd in BUILTIN_COMMANDS.values()
+            if self._subject(request) is None or cmd.name in FAMILY_COMMANDS
         ]
         return web.json_response({"commands": commands, "count": len(commands)})
 
@@ -4472,8 +4706,9 @@ class DashboardChannel(BaseChannel):
         from sarathy.usage.store import get_usage_store
 
         key = request.query.get("key") or DASHBOARD_SESSION_KEY
+        shown, key, manager = key, self._real_key(request, key), self._sessions_of(request)
         payload: dict[str, object] = {
-            "sessionKey": key,
+            "sessionKey": shown,
             "tokens": 0,
             "tokensPerSec": 0.0,
             "cost": None,
@@ -4498,9 +4733,9 @@ class DashboardChannel(BaseChannel):
             logger.debug("Footer: config unavailable")
 
         # Session topic + message count.
-        if self.session_manager:
+        if manager:
             try:
-                session = self.session_manager.read_session(key)
+                session = manager.read_session(key)
                 if session is not None:
                     meta = getattr(session, "metadata", None) or {}
                     payload["topic"] = meta.get("topic")
@@ -4525,11 +4760,11 @@ class DashboardChannel(BaseChannel):
             logger.debug("Footer: usage telemetry unavailable")
 
         # Context usage: same estimate the /context command reports.
-        if self.session_manager:
+        if manager:
             try:
                 from sarathy.utils.tokens import estimate_messages_tokens
 
-                session = self.session_manager.read_session(key)
+                session = manager.read_session(key)
                 if session is not None:
                     model = payload.get("model")
                     used = estimate_messages_tokens(session.get_history(), model)
@@ -4645,7 +4880,11 @@ class DashboardChannel(BaseChannel):
             self._registry.validate(token) if token else None
         )
         self._ws_devices[ws] = device_id
-        if device_id:
+        pid = request.get("person")
+        if pid:
+            self._ws_people[ws] = pid
+        # Notifications are the owner's: nothing is kept for a family device.
+        if device_id and not pid:
             # Remember the device so future notifications park for it while it
             # is offline (a device that never connects is unknown, not parked).
             self._notify_cursor.setdefault(device_id, 0)
@@ -4661,7 +4900,9 @@ class DashboardChannel(BaseChannel):
                         "type": "snapshot",
                         "channel": self.name,
                         "chatId": "console",
-                        "turn": self._session_turn_block(DASHBOARD_SESSION_KEY),
+                        "turn": self._session_turn_block(
+                            self._real_key(request, DASHBOARD_SESSION_KEY)
+                        ),
                     },
                     ensure_ascii=False,
                 )
@@ -4671,8 +4912,9 @@ class DashboardChannel(BaseChannel):
         # Drain the legacy cold-start backlog to whichever socket is first back
         # (it is drained, so only one socket sees it), then replay this device's
         # own parked inbox. A device that connects after a cold start gets both.
-        await self._flush_pending_notify(ws)
-        if device_id:
+        if not pid:
+            await self._flush_pending_notify(ws)
+        if device_id and not pid:
             await self._replay_device_inbox(ws, device_id)
         try:
             async for msg in ws:
@@ -4683,7 +4925,7 @@ class DashboardChannel(BaseChannel):
                         continue
                     if data.get("type") == "ping":
                         await ws.send_str(json.dumps({"type": "pong"}))
-                    elif data.get("type") == "ack" and device_id:
+                    elif data.get("type") == "ack" and device_id and not pid:
                         try:
                             await self.ack(device_id, int(data.get("seq", 0) or 0))
                         except (TypeError, ValueError):
@@ -4693,4 +4935,5 @@ class DashboardChannel(BaseChannel):
         finally:
             self._ws_clients.discard(ws)
             self._ws_devices.pop(ws, None)
+            self._ws_people.pop(ws, None)
         return ws

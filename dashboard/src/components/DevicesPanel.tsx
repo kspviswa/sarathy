@@ -246,6 +246,7 @@ export function DevicesPanel() {
                 <div className="min-w-0">
                   <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                     <span className="min-w-0">{label}</span>
+                    {device.person ? <Badge variant="outline">{device.person}</Badge> : null}
                     {device.current ? (
                       <Badge variant="secondary">This device</Badge>
                     ) : null}

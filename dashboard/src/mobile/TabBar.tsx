@@ -37,8 +37,10 @@ export function TabBar<T extends string>({
     return () => window.removeEventListener("keydown", onKey);
   }, [moreOpen]);
 
-  const direct = tabs.slice(0, DIRECT);
-  const rest = tabs.slice(DIRECT);
+  // More only when there is more: a family member may have just two tabs.
+  const all = tabs.length <= DIRECT + 1;
+  const direct = all ? tabs : tabs.slice(0, DIRECT);
+  const rest = all ? [] : tabs.slice(DIRECT);
   const inMore = rest.some((tab) => tab.id === active);
   const hiddenUnread = rest.reduce((sum, tab) => sum + (unread[tab.id] ?? 0), 0);
 
@@ -96,15 +98,17 @@ export function TabBar<T extends string>({
             testId={`mobile-tab-${tab.id}`}
           />
         ))}
-        <Slot
-          label="More"
-          icon={Ellipsis}
-          selected={inMore || moreOpen}
-          count={hiddenUnread}
-          expanded={moreOpen}
-          onClick={() => setMoreOpen((open) => !open)}
-          testId="mobile-tab-more"
-        />
+        {all ? null : (
+          <Slot
+            label="More"
+            icon={Ellipsis}
+            selected={inMore || moreOpen}
+            count={hiddenUnread}
+            expanded={moreOpen}
+            onClick={() => setMoreOpen((open) => !open)}
+            testId="mobile-tab-more"
+          />
+        )}
       </nav>
     </>
   );

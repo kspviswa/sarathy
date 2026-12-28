@@ -199,8 +199,19 @@ class WebFetchTool(Tool):
         "required": ["url"],
     }
 
+    user_agent = USER_AGENT
+
     def __init__(self, max_chars: int = 50000):
         self.max_chars = max_chars
+
+    async def _get(self, url: str) -> tuple[int, str, str, str]:
+        """Status, final address, content type and text of a page."""
+        async with httpx.AsyncClient(
+            follow_redirects=True, max_redirects=MAX_REDIRECTS, timeout=30.0
+        ) as client:
+            r = await client.get(url, headers={"User-Agent": self.user_agent})
+            r.raise_for_status()
+        return r.status_code, str(r.url), r.headers.get("content-type", ""), r.text
 
     async def execute(
         self, url: str, extractMode: str = "markdown", maxChars: int | None = None, **kwargs: Any
@@ -217,20 +228,14 @@ class WebFetchTool(Tool):
             )
 
         try:
-            async with httpx.AsyncClient(
-                follow_redirects=True, max_redirects=MAX_REDIRECTS, timeout=30.0
-            ) as client:
-                r = await client.get(url, headers={"User-Agent": USER_AGENT})
-                r.raise_for_status()
-
-            ctype = r.headers.get("content-type", "")
+            status, final_url, ctype, body = await self._get(url)
 
             # JSON
             if "application/json" in ctype:
-                text, extractor = json.dumps(r.json(), indent=2, ensure_ascii=False), "json"
+                text, extractor = json.dumps(json.loads(body), indent=2, ensure_ascii=False), "json"
             # HTML
-            elif "text/html" in ctype or r.text[:256].lower().startswith(("<!doctype", "<html")):
-                doc = Document(r.text)
+            elif "text/html" in ctype or body[:256].lower().startswith(("<!doctype", "<html")):
+                doc = Document(body)
                 content = (
                     self._to_markdown(doc.summary())
                     if extractMode == "markdown"
@@ -239,7 +244,7 @@ class WebFetchTool(Tool):
                 text = f"# {doc.title()}\n\n{content}" if doc.title() else content
                 extractor = "readability"
             else:
-                text, extractor = r.text, "raw"
+                text, extractor = body, "raw"
 
             truncated = len(text) > max_chars
             if truncated:
@@ -248,8 +253,8 @@ class WebFetchTool(Tool):
             return json.dumps(
                 {
                     "url": url,
-                    "finalUrl": str(r.url),
-                    "status": r.status_code,
+                    "finalUrl": final_url,
+                    "status": status,
                     "extractor": extractor,
                     "truncated": truncated,
                     "length": len(text),

@@ -30,6 +30,7 @@ The goal is simple: run 100% local with only the features I actually use. Sarath
 - **Voice and TTS** — dashboard voice, voice notes, and configurable TTS engines.
 - **Persona consults** — case threads with per-case `session.jsonl`.
 - **Ask and research** — a research view proxied to the `uttaram-backend` service.
+- **Family** — give family members their own Sarathy: their own history, memory and files, only the tabs you switch on, and a one-time link instead of a password.
 - **Satellite playback** — music, voice, and live internet radio through playback markers.
 
 ## Screenshots

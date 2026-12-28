@@ -28,6 +28,7 @@ export type NavSection =
   | "sessions"
   | "files"
   | "jobs"
+  | "family"
   | "settings";
 
 export interface NavTarget {
@@ -73,6 +74,8 @@ export function toSection(tab: string | undefined | null): NavTarget | null {
     // "A machine wants to connect" and "waiting for you" notices land here.
     case "clients":
       return { section: "settings", settingsSegment: "clients" };
+    case "family":
+      return { section: "family" };
     case "settings":
       return { section: "settings" };
     default:

@@ -1,18 +1,24 @@
 import { CloudOff, LogOut, PanelLeft, Search } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { CommandPalette } from "@/components/CommandPalette";
 import { DEFAULT_SUGGESTIONS } from "@/components/GreetingState";
+import { FamilyPanel } from "@/components/family/FamilyPanel";
+import { JoinGate } from "@/components/family/JoinGate";
+import { PausedView } from "@/components/family/PausedView";
 import { Logo } from "@/components/logo";
 import { NotificationControls } from "@/components/NotificationControls";
 import { ToolbarSlotContext } from "@/components/SectionToolbar";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
-import { api, AuthError, clearToken, getToken } from "@/lib/api";
+import { api } from "@/lib/api";
 import { setActiveAskThreadId, subscribeAskHistoryRequest } from "@/lib/ask";
+import { historyOnly, sectionsOf, type FamilyTab } from "@/lib/family";
 import { toSection, type NavSection } from "@/lib/navigation";
+import { PersonContext } from "@/lib/person";
 import { SECTION_ICONS } from "@/lib/sectionIcons";
+import { useAccount } from "@/lib/useAccount";
 import { useSidebar } from "@/lib/useSidebar";
 import type { SlashCommand } from "@/lib/palette";
 import type { Quote } from "@/lib/quotes";
@@ -62,12 +68,21 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: "sessions", label: "Sessions" },
   { id: "files", label: "Files" },
   { id: "jobs", label: "Jobs" },
+  { id: "family", label: "Family" },
   { id: "settings", label: "Settings" },
 ];
 
 function AppInner() {
-  const [authed, setAuthed] = useState<boolean | null>(null);
-  const [section, setSection] = useState<Section>("chat");
+  const [socket, setSocket] = useState<DashboardSocket | null>(null);
+  const { authed, person, refresh: refreshAccount, signOut: logout } = useAccount(socket);
+  // Nothing picked yet means the first one: Chat for the owner, usually Ask for family.
+  const [chosen, setSection] = useState<Section | null>(null);
+  // A family member has only the sections switched on for them, and one can be
+  // switched off while they are looking at it. The gateway refuses the rest anyway.
+  const sections = useMemo(() => (person ? sectionsOf(person) : SECTIONS), [person]);
+  const section = sections.find((s) => s.id === chosen)?.id ?? sections[0]?.id ?? "ask";
+  const has = (tab: FamilyTab) => !person || person.tabs.includes(tab);
+  const hasChat = has("chat");
   const [consultThreadKey, setConsultThreadKey] = useState<string | null>(null);
   const [settingsSegment, setSettingsSegment] = useState<SettingsSegment>("form");
   const [transcriptKey, setTranscriptKey] = useState<string | null>(null);
@@ -92,7 +107,6 @@ function AppInner() {
   // Kept warm for SessionsView deep-links / socket refresh; greeting chips no
   // longer read this list (spec 175 §A).
   const [, setSessions] = useState<SessionInfo[]>([]);
-  const [socket, setSocket] = useState<DashboardSocket | null>(null);
   const socketRef = useRef<DashboardSocket | null>(null);
   const lastUserMessageRef = useRef<string>("");
   const sectionRef = useRef<Section>("chat");
@@ -145,7 +159,7 @@ function AppInner() {
   }, []);
 
   const { loading: loadingHistory, error: historyError } = useLastSession(
-    authed === true,
+    authed === true && hasChat,
     setMessages,
   );
 
@@ -158,6 +172,7 @@ function AppInner() {
 
   const requestSection = useCallback(
     (next: Section) => {
+      if (!sections.some((s) => s.id === next)) return;
       if (!attemptVoiceAwareNav(voiceNavPhase, next)) {
         toast.message("End the voice session first");
         setNavShake(true);
@@ -167,7 +182,7 @@ function AppInner() {
       setTranscriptKey(null);
       selectSection(next);
     },
-    [voiceNavPhase, selectSection],
+    [sections, voiceNavPhase, selectSection],
   );
 
   // The Ask canvas's history button asks for the Sessions surface (job 150
@@ -204,25 +219,6 @@ function AppInner() {
   const { enabled: notificationsEnabled, setEnabled: setNotificationsEnabled } =
     useNotificationPref();
 
-  useEffect(() => {
-    if (!getToken()) {
-      setAuthed(false);
-      return;
-    }
-    api
-      .me()
-      .then(() => setAuthed(true))
-      .catch((err) => {
-        if (err instanceof AuthError) {
-          clearToken();
-          setAuthed(false);
-        } else {
-          toast.error(err instanceof Error ? err.message : "Connection failed");
-          setAuthed(true);
-        }
-      });
-  }, []);
-
   // Commands for the palette + `/` autocomplete, sourced from the backend.
   const refreshCommands = useCallback(() => {
     api
@@ -239,10 +235,10 @@ function AppInner() {
   }, []);
 
   useEffect(() => {
-    if (authed !== true) return;
+    if (authed !== true || !hasChat) return;
     refreshCommands();
     refreshSessions();
-  }, [authed, refreshCommands, refreshSessions]);
+  }, [authed, hasChat, refreshCommands, refreshSessions]);
 
   useEffect(() => {
     if (!authed) return;
@@ -285,18 +281,18 @@ function AppInner() {
     });
 
     // Reconcile server turn state on (re)connect and on tab resume (spec §C.2/§C.3).
-    const detachTurn = attachTurnSync(socket);
+    const detachTurn = hasChat ? attachTurnSync(socket) : undefined;
 
     socket.connect();
     return () => {
-      detachTurn();
+      detachTurn?.();
       unsubNotif();
       unsubscribe();
       socket.disconnect();
       socketRef.current = null;
       setSocket(null);
     };
-  }, [authed, refreshSessions]);
+  }, [authed, hasChat, refreshSessions]);
 
   const handleSend = useCallback(
     async (
@@ -446,16 +442,15 @@ function AppInner() {
   }
 
   if (!authed) {
-    return <PairView onPaired={() => setAuthed(true)} />;
+    return <PairView onPaired={() => void refreshAccount()} />;
   }
 
-  const logout = () => {
-    void api.logout();
-    clearToken();
-    setAuthed(false);
-  };
+  if (person && (person.paused || sections.length === 0)) {
+    return <PausedView name={person.name} onRetry={() => void refreshAccount()} />;
+  }
 
   return (
+    <PersonContext.Provider value={person}>
     <div
       className="standalone-fix flex h-dvh overflow-hidden"
       data-testid="app-shell"
@@ -481,27 +476,29 @@ function AppInner() {
         )}
         data-testid="left-rail"
       >
-        <div className="flex items-center gap-1 px-2 pb-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            className="flex-1 justify-start"
-            onClick={() => {
-              sidebar.closeDrawer();
-              setPaletteOpen(true);
-            }}
-          >
-            <Search className="size-4" />
-            <span className="flex-1 text-left">Search</span>
-            <kbd className="rounded border border-border px-1 text-[10px]">⌘K</kbd>
-          </Button>
-        </div>
+        {person ? null : (
+          <div className="flex items-center gap-1 px-2 pb-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="flex-1 justify-start"
+              onClick={() => {
+                sidebar.closeDrawer();
+                setPaletteOpen(true);
+              }}
+            >
+              <Search className="size-4" />
+              <span className="flex-1 text-left">Search</span>
+              <kbd className="rounded border border-border px-1 text-[10px]">⌘K</kbd>
+            </Button>
+          </div>
+        )}
 
         <nav
           className={cn("space-y-0.5 px-2", navShake && "nav-shake motion-reduce:animate-none")}
           data-testid="section-nav"
         >
-          {SECTIONS.map(({ id, label }) => {
+          {sections.map(({ id, label }) => {
             const Icon = SECTION_ICONS[id];
             return (
               <Button
@@ -543,7 +540,7 @@ function AppInner() {
           <div className="flex min-w-0 flex-col">
             <span className="truncate text-lg font-bold tracking-tight">Sarathy</span>
             <span className="truncate text-[11px] text-muted-foreground">
-              Viswa's AI assistant
+              {person ? person.name : "Viswa's AI assistant"}
             </span>
           </div>
         </div>
@@ -579,24 +576,27 @@ function AppInner() {
           </Button>
 
           <h1 className="min-w-0 flex-1 truncate px-1 text-base font-semibold">
-            {SECTIONS.find((s) => s.id === section)?.label}
+            {sections.find((s) => s.id === section)?.label}
           </h1>
 
           <div ref={setToolbarSlot} className="flex min-w-0 items-center" />
-          <NotificationControls
-            enabled={notificationsEnabled}
-            onEnabledChange={setNotificationsEnabled}
-            notifications={notifications}
-            unreadIds={unreadIds}
-            onMarkAllRead={markAllRead}
-            onMarkRead={markRead}
-            onNavigate={(tab) => navigate(tab)}
-            onReply={(n) => void handleNotificationReply(n)}
-          />
+          {person ? null : (
+            <NotificationControls
+              enabled={notificationsEnabled}
+              onEnabledChange={setNotificationsEnabled}
+              notifications={notifications}
+              unreadIds={unreadIds}
+              onMarkAllRead={markAllRead}
+              onMarkRead={markRead}
+              onNavigate={(tab) => navigate(tab)}
+              onReply={(n) => void handleNotificationReply(n)}
+            />
+          )}
           <ThemeToggle compact />
 
           <div className="hidden items-center gap-2 md:flex">
             {/* Not a dead label: the session this surface is talking to. */}
+            {person ? null : (
             <span
               className="hidden max-w-[12rem] truncate text-xs text-muted-foreground 2xl:inline"
               title={transcriptKey ?? DASHBOARD_SESSION_KEY}
@@ -604,6 +604,7 @@ function AppInner() {
             >
               {transcriptKey ?? DASHBOARD_SESSION_KEY}
             </span>
+            )}
             <Button
               variant="ghost"
               size="icon"
@@ -681,8 +682,9 @@ function AppInner() {
           {section === "sessions" && (
             <SessionsView
               initialKey={transcriptKey}
-              onOpenThread={handleOpenThread}
+              onOpenThread={hasChat ? handleOpenThread : undefined}
               onOpenAskThread={handleOpenAskThread}
+              only={historyOnly(person)}
             />
           )}
 
@@ -698,6 +700,8 @@ function AppInner() {
             </div>
           )}
 
+          {section === "family" && <FamilyPanel variant="desktop" />}
+
           {section === "settings" && (
             <SettingsView
               segment={settingsSegment}
@@ -711,19 +715,24 @@ function AppInner() {
       </main>
 
 
-      <CommandPalette
-        open={paletteOpen}
-        onOpenChange={setPaletteOpen}
-        onRun={runCommand}
-      />
+      {person ? null : (
+        <CommandPalette
+          open={paletteOpen}
+          onOpenChange={setPaletteOpen}
+          onRun={runCommand}
+        />
+      )}
     </div>
+    </PersonContext.Provider>
   );
 }
 
 export default function App() {
   return (
     <ThemeProvider>
-      <AppInner />
+      <JoinGate>
+        <AppInner />
+      </JoinGate>
     </ThemeProvider>
   );
 }

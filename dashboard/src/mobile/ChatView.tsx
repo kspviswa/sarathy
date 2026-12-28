@@ -770,15 +770,17 @@ export function ChatView({
               <Paperclip className="size-5 shrink-0" />
               Upload from device
             </button>
-            <button
-              type="button"
-              onClick={browseWorkspaceFiles}
-              data-testid="mobile-attach-files"
-              className="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-base hover:bg-accent"
-            >
-              <FolderTree className="size-5 shrink-0" />
-              Browse workspace files
-            </button>
+            {onBrowseFiles && (
+              <button
+                type="button"
+                onClick={browseWorkspaceFiles}
+                data-testid="mobile-attach-files"
+                className="flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-base hover:bg-accent"
+              >
+                <FolderTree className="size-5 shrink-0" />
+                Browse workspace files
+              </button>
+            )}
           </div>
         </div>
       )}

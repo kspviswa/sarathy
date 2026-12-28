@@ -58,6 +58,8 @@ export function AskTurnCard({
   alwaysShowActions = false,
   /** The mobile shell renders the collapsible; the desktop shell the rail. */
   isMobile = false,
+  /** Someone else's turn, to read: nothing here can add to it. */
+  readOnly = false,
 }: {
   turn: AskTurn;
   /** Is this turn still streaming? */
@@ -65,19 +67,20 @@ export function AskTurnCard({
   /** The live phase of the turn — drives the state line. */
   phase?: AskPhase;
   /** Seed the composer with this turn as the reply context. */
-  onReply: (turn: AskTurn) => void;
+  onReply?: (turn: AskTurn) => void;
   /** Quote this whole answer into the composer. */
-  onQuote: (turn: AskTurn) => void;
+  onQuote?: (turn: AskTurn) => void;
   /** Research the same query again. */
-  onRewrite: (turn: AskTurn) => void;
+  onRewrite?: (turn: AskTurn) => void;
   /** Research a summary of this answer. */
-  onSummarize: (turn: AskTurn) => void;
+  onSummarize?: (turn: AskTurn) => void;
   turns?: AskTurn[];
   threadId?: string | null;
   onMediaUpdate?: (turnId: string, media: any[]) => void;
   onSend?: (message: string) => void;
   alwaysShowActions?: boolean;
   isMobile?: boolean;
+  readOnly?: boolean;
 }) {
   const [queryExpanded, setQueryExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -119,7 +122,7 @@ export function AskTurnCard({
     if (onMediaUpdate) onMediaUpdate(turnId, loaded);
   };
 
-  const mediaButtons = (
+  const mediaButtons = readOnly ? null : (
     <AskMediaButtons
       turn={turn}
       turns={turns || [turn]}
@@ -253,26 +256,30 @@ export function AskTurnCard({
             )}
             data-testid="ask-actions"
           >
-            <button
-              type="button"
-              onClick={() => onRewrite(turn)}
-              aria-label="Rewrite this answer"
-              title="Research this query again"
-              data-testid="ask-action-rewrite"
-              className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <RefreshCw className="size-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onSummarize(turn)}
-              aria-label="Summarize this answer"
-              title="Summarize this answer"
-              data-testid="ask-action-summarize"
-              className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <Wand2 className="size-4" />
-            </button>
+            {readOnly ? null : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onRewrite?.(turn)}
+                  aria-label="Rewrite this answer"
+                  title="Research this query again"
+                  data-testid="ask-action-rewrite"
+                  className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  <RefreshCw className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSummarize?.(turn)}
+                  aria-label="Summarize this answer"
+                  title="Summarize this answer"
+                  data-testid="ask-action-summarize"
+                  className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  <Wand2 className="size-4" />
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => void copyAnswer()}
@@ -283,26 +290,30 @@ export function AskTurnCard({
             >
               <Copy className="size-4" />
             </button>
-            <button
-              type="button"
-              onClick={() => onReply(turn)}
-              aria-label="Reply to this answer"
-              title="Reply — re-research in this thread"
-              data-testid="ask-action-reply"
-              className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <CornerUpLeft className="size-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onQuote(turn)}
-              aria-label="Quote this answer"
-              title="Quote this answer"
-              data-testid="ask-action-quote"
-              className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <Quote className="size-4" />
-            </button>
+            {readOnly ? null : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onReply?.(turn)}
+                  aria-label="Reply to this answer"
+                  title="Reply — re-research in this thread"
+                  data-testid="ask-action-reply"
+                  className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  <CornerUpLeft className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onQuote?.(turn)}
+                  aria-label="Quote this answer"
+                  title="Quote this answer"
+                  data-testid="ask-action-quote"
+                  className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  <Quote className="size-4" />
+                </button>
+              </>
+            )}
             {copied && (
               <span className="text-xs text-muted-foreground" data-testid="ask-copied">
                 Copied
@@ -368,12 +379,12 @@ export function AskTurnCard({
 
       {/* Spec 175 §G: reserve the rail gutter for the whole life of the turn
           on desktop — even with empty media — so content never re-centres. */}
-      {!isMobile && (
+      {!isMobile && (!readOnly || hasMedia) && (
         <div className="hidden w-full shrink-0 lg:block lg:w-72" data-testid="ask-media-rail-slot">
           <AskMediaView
             media={media}
             variant="rail"
-            toolbar={hasAnswer ? mediaButtons : undefined}
+            toolbar={(hasAnswer && mediaButtons) || undefined}
           />
         </div>
       )}

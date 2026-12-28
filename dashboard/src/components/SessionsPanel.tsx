@@ -32,6 +32,7 @@ const MODES: { id: AskListMode; label: string }[] = [
 export function SessionsPanel({
   chats,
   onOpenAsk,
+  only,
   className,
   testId,
 }: {
@@ -39,26 +40,31 @@ export function SessionsPanel({
   chats: React.ReactNode;
   /** Open an Ask thread in the Ask canvas. */
   onOpenAsk: (threadId: string) => void;
+  /** Just one of the two lists, for a family member who has only one. */
+  only?: AskListMode;
   className?: string;
   testId?: string;
 }) {
-  const [mode, setMode] = useState<AskListMode>(() => getAskListMode());
+  const [picked, setMode] = useState<AskListMode>(() => getAskListMode());
+  const mode = only ?? picked;
 
   useEffect(() => subscribeAskListMode(() => setMode(getAskListMode())), []);
 
   return (
     <div className={cn("flex h-full min-h-0 flex-col", className)} data-testid={testId}>
-      <TabStrip
-        tabs={MODES}
-        active={mode}
-        onSelect={(id) => {
-          setAskListMode(id);
-          setMode(id);
-        }}
-        label="Session list"
-        testId="sessions-mode-toggle"
-        tabTestId={(id) => `sessions-mode-${id}`}
-      />
+      {only ? null : (
+        <TabStrip
+          tabs={MODES}
+          active={mode}
+          onSelect={(id) => {
+            setAskListMode(id);
+            setMode(id);
+          }}
+          label="Session list"
+          testId="sessions-mode-toggle"
+          tabTestId={(id) => `sessions-mode-${id}`}
+        />
+      )}
 
       <div className="min-h-0 flex-1 overflow-hidden" data-testid="sessions-mode-content">
         {mode === "chats" ? chats : <AskThreadList onOpenThread={onOpenAsk} />}

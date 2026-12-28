@@ -1,20 +1,27 @@
-import { CloudOff, Folder, Search, X, type LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { CloudOff, Folder, LogOut, Search, X, type LucideIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { CommandPalette } from "@/components/CommandPalette";
+import { FamilyPanel } from "@/components/family/FamilyPanel";
+import { JoinGate } from "@/components/family/JoinGate";
+import { PausedView } from "@/components/family/PausedView";
 import { NotificationControls } from "@/components/NotificationControls";
 import { ToolbarSlotContext } from "@/components/SectionToolbar";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
-import { api, AuthError, clearToken, getToken } from "@/lib/api";
+import { api } from "@/lib/api";
 import type { FollowUpSeed } from "@/lib/types";
 import { setActiveAskThreadId, subscribeAskHistoryRequest } from "@/lib/ask";
-import { toSection } from "@/lib/navigation";
+import { historyOnly, sectionsOf, type FamilyTab } from "@/lib/family";
+import { toSection, type NavSection } from "@/lib/navigation";
+import { PersonContext } from "@/lib/person";
 import { SECTION_ICONS } from "@/lib/sectionIcons";
 import { attemptVoiceAwareNav, type VoiceNavPhase } from "@/lib/voice/tabLock";
 import type { Quote } from "@/lib/quotes";
 import type { SlashCommand } from "@/lib/palette";
 import { ThemeProvider } from "@/lib/theme";
+import { useAccount } from "@/lib/useAccount";
 import { useLastSession, resetLastSession, DASHBOARD_SESSION_KEY } from "@/lib/useLastSession";
 import { applyOutbound } from "@/lib/transcript";
 import {
@@ -40,7 +47,7 @@ import { SessionsView } from "./SessionsView";
 import { VoiceView } from "./VoiceView";
 
 /** Every section of the desktop is here too; `TabBar` decides which go under More. */
-type Tab = "chat" | "ask" | "consult" | "voice" | "jobs" | "settings" | "sessions" | "files";
+type Tab = NavSection;
 
 const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "chat", label: "Chat", icon: SECTION_ICONS.chat },
@@ -51,6 +58,7 @@ const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "settings", label: "Settings", icon: SECTION_ICONS.settings },
   { id: "sessions", label: "Sessions", icon: SECTION_ICONS.sessions },
   { id: "files", label: "Files", icon: SECTION_ICONS.files },
+  { id: "family", label: "Family", icon: SECTION_ICONS.family },
 ];
 
 /** The Files sheet: closed, or open at a path (`null` = the workspace root). */
@@ -60,8 +68,18 @@ interface FilesSheet {
 }
 
 function MobileAppInner() {
-  const [authed, setAuthed] = useState<boolean | null>(null);
-  const [tab, setTab] = useState<Tab>("chat");
+  const [socket, setSocket] = useState<DashboardSocket | null>(null);
+  const { authed, person, refresh: refreshAccount, signOut: logout } = useAccount(socket);
+  const [chosen, setTab] = useState<Tab | null>(null);
+  // A family member has only the sections switched on for them (see the desktop shell).
+  const sections = useMemo(
+    () =>
+      person ? sectionsOf(person).map((s) => ({ ...s, icon: SECTION_ICONS[s.id] })) : TABS,
+    [person],
+  );
+  const tab = sections.find((s) => s.id === chosen)?.id ?? sections[0]?.id ?? "ask";
+  const has = (id: FamilyTab) => !person || person.tabs.includes(id);
+  const hasChat = has("chat");
   const [consultThreadKey, setConsultThreadKey] = useState<string | null>(null);
   const [settingsSegment, setSettingsSegment] = useState<SettingsSegment>("form");
   const [messages, setMessages] = useState<ChatMessageT[]>([]);
@@ -75,7 +93,6 @@ function MobileAppInner() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [followUpSeed, setFollowUpSeed] = useState<FollowUpSeed | null>(null);
   const [commands, setCommands] = useState<SlashCommand[]>([]);
-  const [socket, setSocket] = useState<DashboardSocket | null>(null);
   const socketRef = useRef<DashboardSocket | null>(null);
   const lastUserMessageRef = useRef<string>("");
   const tabRef = useRef<Tab>("chat");
@@ -173,12 +190,12 @@ function MobileAppInner() {
   }, []);
 
   useEffect(() => {
-    if (authed !== true) return;
+    if (authed !== true || !hasChat) return;
     refreshCommands();
-  }, [authed, refreshCommands]);
+  }, [authed, hasChat, refreshCommands]);
 
   const { loading: loadingHistory, error: historyError } = useLastSession(
-    authed === true,
+    authed === true && hasChat,
     setMessages,
   );
 
@@ -221,6 +238,7 @@ function MobileAppInner() {
     else if (target.section === "jobs") setTabAllowed("jobs");
     else if (target.section === "sessions") setTabAllowed("sessions");
     else if (target.section === "files") setTabAllowed("files");
+    else if (target.section === "family") setTabAllowed("family");
   }, [setTabAllowed]);
 
   const { notifications, unreadIds, markAllRead, markRead, remove, clearAll } =
@@ -231,25 +249,6 @@ function MobileAppInner() {
 
   const { enabled: notificationsEnabled, setEnabled: setNotificationsEnabled } =
     useNotificationPref();
-
-  useEffect(() => {
-    if (!getToken()) {
-      setAuthed(false);
-      return;
-    }
-    api
-      .me()
-      .then(() => setAuthed(true))
-      .catch((err) => {
-        if (err instanceof AuthError) {
-          clearToken();
-          setAuthed(false);
-        } else {
-          toast.error(err instanceof Error ? err.message : "Connection failed");
-          setAuthed(true);
-        }
-      });
-  }, []);
 
   useEffect(() => {
     if (authed !== true) return;
@@ -279,18 +278,18 @@ function MobileAppInner() {
     });
 
     // Reconcile server turn state on (re)connect and on tab resume (spec §C.2/§C.3).
-    const detachTurn = attachTurnSync(socket);
+    const detachTurn = hasChat ? attachTurnSync(socket) : undefined;
 
     socket.connect();
     return () => {
-      detachTurn();
+      detachTurn?.();
       unsubNotif();
       unsubscribe();
       socket.disconnect();
       socketRef.current = null;
       setSocket(null);
     };
-  }, [authed]);
+  }, [authed, hasChat]);
 
   const handleSend = useCallback(
     async (
@@ -400,16 +399,15 @@ function MobileAppInner() {
   }
 
   if (!authed) {
-    return <PairView onPaired={() => setAuthed(true)} />;
+    return <PairView onPaired={() => void refreshAccount()} />;
   }
 
-  const logout = () => {
-    void api.logout();
-    clearToken();
-    setAuthed(false);
-  };
+  if (person && (person.paused || sections.length === 0)) {
+    return <PausedView name={person.name} onRetry={() => void refreshAccount()} />;
+  }
 
   return (
+    <PersonContext.Provider value={person}>
     <div
       className="standalone-fix flex min-h-dvh flex-col overflow-hidden"
       data-testid="mobile-app"
@@ -421,32 +419,44 @@ function MobileAppInner() {
       >
         <div className="flex h-12 flex-nowrap items-center justify-between gap-2 pl-4 pr-2">
         <h1 className="min-w-0 truncate text-[17px] font-semibold tracking-tight">
-          {TABS.find((t) => t.id === tab)?.label}
+          {sections.find((t) => t.id === tab)?.label}
         </h1>
         <div className="flex shrink-0 items-center text-xs text-muted-foreground">
           <div ref={setToolbarSlot} className="flex items-center" />
-          <button
-            onClick={() => setPaletteOpen(true)}
-            className="inline-flex size-9 items-center justify-center rounded-lg transition-colors hover:bg-accent hover:text-foreground"
-            aria-label="Commands"
-            title="Commands"
-            data-testid="mobile-commands-trigger"
-          >
-            <Search className="size-[1.125rem]" />
-          </button>
-          <NotificationControls
-            enabled={notificationsEnabled}
-            onEnabledChange={setNotificationsEnabled}
-            notifications={notifications}
-            unreadIds={unreadIds}
-            onMarkAllRead={markAllRead}
-            onMarkRead={markRead}
-            onDelete={remove}
-            onClearAll={clearAll}
-            swipeToDismiss
-            onReply={(n) => void handleNotificationReply(n)}
-            onNavigate={(tabId) => navigate(tabId)}
-          />
+          {person ? (
+            <>
+              {/* No Settings for them, so its two things they need are here. */}
+              <ThemeToggle compact />
+              <Button variant="ghost" size="icon" onClick={logout} aria-label="Log out">
+                <LogOut className="size-4" />
+              </Button>
+            </>
+          ) : (
+            <>
+              <button
+                onClick={() => setPaletteOpen(true)}
+                className="inline-flex size-9 items-center justify-center rounded-lg transition-colors hover:bg-accent hover:text-foreground"
+                aria-label="Commands"
+                title="Commands"
+                data-testid="mobile-commands-trigger"
+              >
+                <Search className="size-[1.125rem]" />
+              </button>
+              <NotificationControls
+                enabled={notificationsEnabled}
+                onEnabledChange={setNotificationsEnabled}
+                notifications={notifications}
+                unreadIds={unreadIds}
+                onMarkAllRead={markAllRead}
+                onMarkRead={markRead}
+                onDelete={remove}
+                onClearAll={clearAll}
+                swipeToDismiss
+                onReply={(n) => void handleNotificationReply(n)}
+                onNavigate={(tabId) => navigate(tabId)}
+              />
+            </>
+          )}
         </div>
         </div>
       </header>
@@ -479,8 +489,10 @@ function MobileAppInner() {
               sessionKey={DASHBOARD_SESSION_KEY}
               followUpSeed={followUpSeed}
               onFollowUpSeedConsumed={clearFollowUpSeed}
-              onOpenSessions={() => setSessionsOpen(true)}
-              onBrowseFiles={() => setFilesSheet({ open: true, path: null })}
+              onOpenSessions={has("sessions") ? () => setSessionsOpen(true) : undefined}
+              onBrowseFiles={
+                has("files") ? () => setFilesSheet({ open: true, path: null }) : undefined
+              }
             />
           </>
         )}
@@ -499,8 +511,9 @@ function MobileAppInner() {
         {tab === "sessions" && (
           <div className="h-full overflow-hidden">
             <SessionsView
-              onOpenThread={handleOpenThread}
+              onOpenThread={hasChat ? handleOpenThread : undefined}
               onOpenAskThread={handleOpenAskThread}
+              only={historyOnly(person)}
             />
           </div>
         )}
@@ -509,6 +522,7 @@ function MobileAppInner() {
             <FilesView initialFile={openFile} />
           </div>
         )}
+        {tab === "family" && <FamilyPanel variant="mobile" />}
         {tab === "settings" && (
           <SettingsView
             segment={settingsSegment}
@@ -547,8 +561,9 @@ function MobileAppInner() {
             </div>
             <div className="min-h-0 flex-1 overflow-hidden">
               <SessionsView
-                onOpenThread={handleOpenThread}
+                onOpenThread={hasChat ? handleOpenThread : undefined}
                 onOpenAskThread={handleOpenAskThread}
+              only={historyOnly(person)}
               />
             </div>
           </div>
@@ -582,29 +597,34 @@ function MobileAppInner() {
       )}
 
       <TabBar
-        tabs={TABS}
+        tabs={sections}
         active={tab}
         unread={unread}
         onSelect={setTabAllowed}
         shake={navShake}
       />
 
-      <CommandPalette
-        open={paletteOpen}
-        onOpenChange={setPaletteOpen}
-        onRun={(command) => {
-          setTab("chat");
-          void handleSend(command);
-        }}
-      />
+      {person ? null : (
+        <CommandPalette
+          open={paletteOpen}
+          onOpenChange={setPaletteOpen}
+          onRun={(command) => {
+            setTab("chat");
+            void handleSend(command);
+          }}
+        />
+      )}
     </div>
+    </PersonContext.Provider>
   );
 }
 
 export default function App() {
   return (
     <ThemeProvider>
-      <MobileAppInner />
+      <JoinGate>
+        <MobileAppInner />
+      </JoinGate>
     </ThemeProvider>
   );
 }

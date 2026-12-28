@@ -771,6 +771,13 @@ function toTurn(value: any): AskTurn | null {
   return turn;
 }
 
+/** The turns of a thread as the gateway sends them, without any malformed ones. */
+export function readAskTurns(value: unknown): AskTurn[] {
+  return (Array.isArray(value) ? value : [])
+    .map(toTurn)
+    .filter((turn): turn is AskTurn => turn !== null);
+}
+
 /** Coerce a stored payload into a thread, dropping anything malformed. */
 function toThread(value: any): AskThread | null {
   if (!value || typeof value !== "object") return null;
@@ -851,10 +858,7 @@ export async function loadAskThread(id: string): Promise<AskThread | null> {
   if (!res.ok) throw new Error(`Could not load the Ask thread (${res.status})`);
 
   const data = await res.json();
-  const raw: unknown[] = Array.isArray(data?.turns) ? data.turns : [];
-  const turns = raw
-    .map(toTurn)
-    .filter((turn): turn is AskTurn => turn !== null);
+  const turns = readAskTurns(data?.turns);
   const meta = data?.thread ?? {};
   const thread: AskThread = {
     id: typeof meta.id === "string" ? meta.id : id,

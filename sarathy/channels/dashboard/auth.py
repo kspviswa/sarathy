@@ -137,7 +137,9 @@ class DeviceRegistry:
         except OSError:
             logger.warning("Failed to write dashboard devices file {}", self.path)
 
-    def register(self, key: str, device_name: str) -> tuple[str, str]:
+    def register(
+        self, key: str, device_name: str, person: str | None = None
+    ) -> tuple[str, str]:
         """Create a device for a valid pairing key.
 
         Returns:
@@ -152,9 +154,24 @@ class DeviceRegistry:
             "token_hash": _hash(token),
             "created_at": int(time.time()),
             "last_seen": int(time.time()),
+            # A family member's device. Absent: the owner's, with full access.
+            **({"person": person} if person else {}),
         }
         self.save()
         return token, device_id
+
+    def person_of(self, device_id: str) -> str | None:
+        """The family member a device belongs to, or None for the owner's."""
+        return (self._devices.get(device_id) or {}).get("person")
+
+    def remove_person(self, person: str) -> int:
+        """Remove every device of a family member. Returns number removed."""
+        gone = [d for d, dev in self._devices.items() if dev.get("person") == person]
+        for device_id in gone:
+            del self._devices[device_id]
+        if gone:
+            self.save()
+        return len(gone)
 
     def validate(self, token: str) -> str | None:
         """Return the device_id if ``token`` is valid, else None."""
@@ -203,6 +220,7 @@ class DeviceRegistry:
                 "created_at": dev.get("created_at"),
                 "last_seen": dev.get("last_seen"),
                 "notifications_enabled": dev.get("notifications_enabled"),
+                "person": dev.get("person"),
             }
             for dev_id, dev in self._devices.items()
         ]

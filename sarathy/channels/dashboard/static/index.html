@@ -68,14 +68,15 @@
             window.matchMedia("(pointer: coarse)").matches &&
             window.innerWidth < 768;
           if (isPhone && override !== "desktop") {
-            window.location.replace("/mobile");
+            // Keep what follows: an invite link carries its code after the #.
+            window.location.replace("/mobile" + window.location.search + window.location.hash);
           }
         } catch (e) {}
       })();
     </script>
-    <script type="module" crossorigin src="./assets/main-DJxCF8v7.js"></script>
-    <link rel="modulepreload" crossorigin href="./assets/index-VB_NHCWr.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-CQhZLHq9.css">
+    <script type="module" crossorigin src="./assets/main-C4AK7cEe.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/index-Bf806mT8.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-C29wZAef.css">
   <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
   <body>
     <div id="root"></div>

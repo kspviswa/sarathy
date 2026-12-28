@@ -58,8 +58,8 @@ class WoofEngine:
         root = self.woof_root.resolve()
         if not (root / "underdog_woof" / "__init__.py").is_file():
             raise RuntimeError(
-                f"Woof checkout not found at {root} (expected underdog_woof/__init__.py). "
-                "Set WOOF_PATH to the underdog-woof directory."
+                f"Sarathy's speaking voice (Woof) is missing. Put it at {root}, "
+                "or set WOOF_PATH to the underdog-woof directory."
             )
         if not (root / "woof_int8.npz").is_file():
             raise RuntimeError(f"Woof weights missing: {root / 'woof_int8.npz'}")

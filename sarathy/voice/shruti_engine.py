@@ -14,6 +14,7 @@ class ShrutiEngine:
     def __init__(self, model_id: str | None = None, model_path: Path | None = None):
         self.model_id = normalize_stt_model_id(model_id or DEFAULT_STT_MODEL_ID)
         env = os.environ.get("SHRUTI_MODEL", "")
+        self._pinned = model_path is not None or bool(env)
         if model_path is not None:
             self.model_path = Path(model_path)
             self._language: str | None = None
@@ -29,7 +30,8 @@ class ShrutiEngine:
         return self._engine is not None
 
     def configure(self, model_id: str) -> None:
-        if self._engine is not None:
+        # SHRUTI_MODEL names the file itself; a model id must not replace it.
+        if self._engine is not None or self._pinned:
             return
         self.model_id = normalize_stt_model_id(model_id)
         self.model_path, self._language = resolve_stt_path(self.model_id)
@@ -38,7 +40,10 @@ class ShrutiEngine:
         if self._engine is not None:
             return
         if not self.model_path.is_file():
-            raise FileNotFoundError(f"Shruti model missing: {self.model_path}")
+            raise FileNotFoundError(
+                f"The speech recognition model is missing. Put it at {self.model_path}, "
+                "or set SHRUTI_MODEL to where it is."
+            )
         try:
             from cactus import Whistle  # type: ignore[import-not-found]
         except ImportError as e:

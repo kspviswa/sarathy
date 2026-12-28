@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -336,6 +337,7 @@ async def test_send_hook_diffs_progress_not_tool_hint(tmp_path: Path, monkeypatc
     session.session_id = "abc123"
     session.state = VoiceState.LIVE
     channel._voice.session = session
+    channel._voice._turn_active = True
     pcm_calls: list[str] = []
 
     def _fake_pcm(sentence: str) -> bytes:
@@ -512,6 +514,7 @@ async def test_dispatcher_delivers_voice_outbound_to_socket(tmp_path: Path, monk
     voice = channel._voice
     voice.session.session_id = "sess-1"
     voice.session.state = VoiceState.LIVE
+    voice._turn_active = True
     voice.woof._tts = object()
     monkeypatch.setattr(voice.woof, "synthesize_sentence_pcm", lambda s: b"\x00\x00" * 50)
     monkeypatch.setattr(
@@ -651,3 +654,130 @@ async def test_server_stt_accumulates_whole_utterance(tmp_path: Path, monkeypatc
             voice._submit_utterance.assert_awaited_once()
             assert voice._submit_utterance.await_args.args[0] == f"part{len(seen)}"
             assert voice._server_stt_pcm == bytearray()
+
+
+# ---------------------------------------------------------------------------
+# Speaking an answer (each of these left the user with silence or half a reply)
+# ---------------------------------------------------------------------------
+
+
+async def _armed(tmp_path: Path, monkeypatch):
+    """A live session with a fake socket; returns (voice, spoken, frames, say)."""
+    _, channel = await _authed_client(tmp_path)
+    voice = channel._voice
+    voice.session.session_id = "s"
+    voice.session.state = VoiceState.LIVE
+    voice.woof._tts = object()
+    voice.woof._split_text = lambda t: [p for p in re.split(r"(?<=[.!?])\s+", t) if p.strip()]
+    spoken: list[str] = []
+    monkeypatch.setattr(
+        voice.woof, "synthesize_sentence_pcm", lambda s: spoken.append(s) or s.encode()
+    )
+    ws = MagicMock(closed=False, send_str=AsyncMock(), send_bytes=AsyncMock())
+    voice._ws = ws
+    voice._device_id = "d"
+
+    async def say(text: str, **flags) -> None:
+        await voice.handle_outbound(
+            OutboundMessage(channel="voice", chat_id="s", content=text, metadata=flags)
+        )
+
+    def frames(kind: str) -> list[dict]:
+        sent = [json.loads(c.args[0]) for c in ws.send_str.await_args_list]
+        return [f for f in sent if f["type"] == kind]
+
+    return voice, spoken, frames, say
+
+
+@pytest.mark.asyncio
+async def test_streamed_answer_is_spoken_once_in_whole_sentences(tmp_path, monkeypatch) -> None:
+    voice, spoken, frames, say = await _armed(tmp_path, monkeypatch)
+    await voice._submit_utterance("when?")
+    await say("Go on Thurs", _progress=True)
+    assert spoken == []
+    await say("Go on Thursday. It is 9.", _progress=True)
+    await say("Go on Thursday. It is 9.5 degrees. Take a", _progress=True)
+    await say("Go on Thursday. It is 9.5 degrees. Take a jacket", _final=True)
+    assert spoken == ["Go on Thursday.", "It is 9.5 degrees.", "Take a jacket."]
+    assert frames("text")[-1]["text"] == "Go on Thursday. It is 9.5 degrees. Take a jacket"
+    assert frames("done")
+
+
+@pytest.mark.asyncio
+async def test_answer_that_never_streamed_is_still_spoken(tmp_path, monkeypatch) -> None:
+    voice, spoken, frames, say = await _armed(tmp_path, monkeypatch)
+    await voice._submit_utterance("hi")
+    await say("Hello there", _final=True)
+    assert spoken == ["Hello there."]
+    # The message tool replaces the final reply and sets no flag.
+    await voice._submit_utterance("again")
+    await say("Sent as a message.")
+    assert spoken[-1] == "Sent as a message."
+    assert len(frames("done")) == 2
+
+
+@pytest.mark.asyncio
+async def test_second_answer_is_heard(tmp_path, monkeypatch) -> None:
+    """The sender compared sentence numbers across turns and dropped the second one."""
+    voice, _, _, say = await _armed(tmp_path, monkeypatch)
+    pump = asyncio.create_task(voice._audio_sender())
+    try:
+        await voice._submit_utterance("one")
+        await say("First. Second. Third.", _final=True)
+        await voice._submit_utterance("two")
+        await say("Fourth.", _final=True)
+        await asyncio.sleep(0.05)
+    finally:
+        pump.cancel()
+    heard = [c.args[0].decode() for c in voice._ws.send_bytes.await_args_list]
+    assert heard == ["First.", "Second.", "Third.", "Fourth."]
+
+
+@pytest.mark.asyncio
+async def test_talking_over_the_answer_silences_the_rest(tmp_path, monkeypatch) -> None:
+    voice, spoken, _, say = await _armed(tmp_path, monkeypatch)
+    await voice._submit_utterance("tell me")
+    await say("First.", _progress=True)
+    await voice._on_control(voice._ws, json.dumps({"type": "stop_turn"}))
+    await say("First. Second.", _progress=True)
+    await say("First. Second.", _final=True)
+    assert spoken == ["First."]
+    assert voice._audio_queue.empty()
+
+
+@pytest.mark.asyncio
+async def test_reconnecting_page_can_start_again(tmp_path, monkeypatch) -> None:
+    client, channel = await _authed_client(tmp_path)
+    voice = channel._voice
+    monkeypatch.setattr(voice.woof, "load", lambda: None)
+    monkeypatch.setattr(voice.shruti, "load", lambda: None)
+
+    async def start(ws) -> str:
+        await ws.send_str(json.dumps({"type": "start"}))
+        while True:
+            data = json.loads((await asyncio.wait_for(ws.receive(), timeout=5)).data)
+            assert data["type"] != "error", data
+            if data["type"] == "ready":
+                return data["session_id"]
+
+    async with client:
+        token = await _pair(client)
+        async with client.ws_connect(f"/ws/voice?token={token}") as old:
+            first = await start(old)
+            async with client.ws_connect(f"/ws/voice?token={token}") as new:
+                second = await start(new)
+                assert first != second
+                await old.close()
+                await asyncio.sleep(0.05)
+                # Losing the old connection must not start the clock on the new one.
+                assert voice.session._reaper_task is None
+
+
+def test_model_file_from_the_environment_survives_start(monkeypatch, tmp_path: Path) -> None:
+    """``start`` names a model id; it used to replace the file the owner had set."""
+    from sarathy.voice.shruti_engine import ShrutiEngine
+
+    monkeypatch.setenv("SHRUTI_MODEL", str(tmp_path / "mine.cact"))
+    engine = ShrutiEngine()
+    engine.configure("shruti-en")
+    assert engine.model_path == tmp_path / "mine.cact"

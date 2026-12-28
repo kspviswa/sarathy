@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -28,6 +29,9 @@ if TYPE_CHECKING:
 
 _FILLER = "One moment, sir."
 _AUDIO_QUEUE_MAX = 32
+# A streamed answer ends mid-sentence most of the time. The last sentence is safe
+# to speak once it has its closing mark; after a digit the dot may be a decimal.
+_SENTENCE_CLOSED_RE = re.compile(r"(?<!\d)[.!?…][\"')\]*_]*\s*$")
 # 25 s of 16 kHz mono int16 — Shruti accepts 30 s per call, so leave headroom.
 _MAX_UTTERANCE_BYTES = 16_000 * 2 * 25
 # How often the live partial is refreshed while the user is still speaking.
@@ -42,10 +46,14 @@ class VoiceCoordinator:
         self.session = VoiceSession()
         self._ws: web.WebSocketResponse | None = None
         self._device_id: str | None = None
-        self._spoken_chars = 0
+        self._spoken: list[str] = []
         self._spoken_sentence_seq = 0
         self._tool_filler_spoken = False
-        self._tts_task: asyncio.Task | None = None
+        # Goes up when speech is cancelled, so audio made before that is dropped.
+        self._speech_epoch = 0
+        # From the user's utterance until its answer is complete.
+        self._turn_active = False
+        self._answer_segments: list[str] = []
         self._audio_queue: asyncio.Queue[tuple[int, bytes]] = asyncio.Queue(
             maxsize=_AUDIO_QUEUE_MAX
         )
@@ -72,25 +80,44 @@ class VoiceCoordinator:
         if meta.get("_tool_hint"):
             tool = meta.get("tool_name") or meta.get("tool") or "tool"
             await send_json(self._ws, "tool", name=tool, hint=(msg.content or "")[:200])
-            if not self._tool_filler_spoken:
+            if self._turn_active and not self._tool_filler_spoken:
                 self._tool_filler_spoken = True
-                await self._speak_text(_FILLER, is_filler=True)
-            return
-        if meta.get("_progress") and not meta.get("_tool_hint"):
-            text = msg.content or ""
-            self._turn_accumulated = text
-            delta = text[self._spoken_chars :]
-            if delta:
-                await send_json(self._ws, "text", delta=delta)
-            await self._speak_progress(text)
+                await self._speak_text(_FILLER)
             return
         if meta.get("_thinking"):
             await send_json(self._ws, "state", state="thinking")
             return
-        if meta.get("_final"):
-            await send_json(self._ws, "done", turn_id=meta.get("turn_id") or "")
-            await send_json(self._ws, "state", state="listening")
-            self._reset_turn_tts_state()
+        # Frames of a turn the user talked over keep arriving for a moment.
+        if not self._turn_active:
+            return
+        text = msg.content or ""
+        if meta.get("_progress"):
+            await self._show_answer(text)
+            await self._speak_answer(text, complete=bool(meta.get("_seal")))
+            return
+        # The end of the turn, or a message sent with the message tool, which
+        # replaces the final reply and carries no flag of its own.
+        epoch = self._speech_epoch
+        await self._show_answer(text)
+        await self._speak_answer(text, complete=True)
+        if epoch != self._speech_epoch or self._ws is None or self._ws.closed:
+            return
+        self._turn_active = False
+        await send_json(self._ws, "done", turn_id=meta.get("turn_id") or "")
+        await send_json(self._ws, "state", state="listening")
+        self._reset_turn_tts_state()
+
+    async def _show_answer(self, text: str) -> None:
+        """Send the whole answer so far; a turn can write several pieces of prose."""
+        if not text.strip():
+            return
+        previous = self._turn_accumulated
+        if previous and not text.startswith(previous) and not previous.startswith(text.rstrip()):
+            self._answer_segments.append(previous)
+        self._turn_accumulated = text
+        shown = "\n\n".join([*self._answer_segments, text])
+        delta = text[len(previous) :] if text.startswith(previous) else text
+        await send_json(self._ws, "text", delta=delta, text=shown)
 
     async def _ensure_woof(self, where: str) -> bool:
         if self.woof.loaded:
@@ -106,68 +133,52 @@ class VoiceCoordinator:
         )
         return False
 
-    async def _speak_progress(self, accumulated: str) -> None:
-        if not await self._ensure_woof("speak_progress"):
+    async def _speak_answer(self, text: str, *, complete: bool) -> None:
+        """Speak every sentence of ``text`` that is finished and not yet spoken."""
+        if not text.strip() or not await self._ensure_woof("speak_answer"):
             return
-        speakable = self.woof.sentences_from_answer(accumulated)
-        prior = (
-            self.woof.sentences_from_answer(accumulated[: self._spoken_chars])
-            if self._spoken_chars
-            else []
-        )
-        already = len(prior)
-        for idx, sentence in enumerate(speakable[already:], start=already + 1):
-            pcm = await asyncio.to_thread(self.woof.synthesize_sentence_pcm, sentence)
-            await self._enqueue_audio(idx, pcm)
-            await send_json(self._ws, "sentence_end", seq=idx)
-            self._spoken_sentence_seq = max(self._spoken_sentence_seq, idx)
-        self._spoken_chars = len(accumulated)
+        sentences = self.woof.sentences_from_answer(text)
+        if not complete and sentences and not _SENTENCE_CLOSED_RE.search(text):
+            sentences = sentences[:-1]
+        await self._speak([s for s in sentences if s not in self._spoken])
 
-    async def _speak_text(self, text: str, *, is_filler: bool = False) -> None:
-        if not await self._ensure_woof("speak_text"):
-            return
-        base = self._spoken_sentence_seq
-        for idx, sentence in enumerate(self.woof.sentences_from_answer(text), start=1):
-            seq = base + idx
-            pcm = await asyncio.to_thread(self.woof.synthesize_sentence_pcm, sentence)
-            await self._enqueue_audio(seq, pcm)
-            await send_json(self._ws, "sentence_end", seq=seq)
-            if not is_filler:
-                self._spoken_sentence_seq = seq
+    async def _speak_text(self, text: str) -> None:
+        if await self._ensure_woof("speak_text"):
+            await self._speak(self.woof.sentences_from_answer(text))
 
-    async def _enqueue_audio(self, seq: int, pcm: bytes) -> None:
-        if self._audio_queue.full():
-            try:
-                self._audio_queue.get_nowait()
-            except asyncio.QueueEmpty:
-                pass
-        if self._ws is not None and not self._ws.closed:
-            await send_json(self._ws, "state", state="speaking")
-        await self._audio_queue.put((seq, pcm))
+    async def _speak(self, sentences: list[str]) -> None:
+        epoch = self._speech_epoch
+        for sentence in sentences:
+            pcm = await asyncio.to_thread(self.woof.synthesize_sentence_pcm, sentence)
+            if epoch != self._speech_epoch or self._ws is None or self._ws.closed:
+                return
+            self._spoken.append(sentence)
+            self._spoken_sentence_seq += 1
+            await self._audio_queue.put((epoch, pcm))
+            await send_json(self._ws, "sentence_end", seq=self._spoken_sentence_seq)
 
     async def _audio_sender(self) -> None:
         ws = self._ws
         if ws is None:
             return
-        last_seq = 0
         try:
             while not ws.closed:
-                seq, pcm = await self._audio_queue.get()
-                if seq < last_seq:
+                epoch, pcm = await self._audio_queue.get()
+                if epoch != self._speech_epoch:
                     continue
-                last_seq = seq
-                await ws.send_bytes(pcm)
                 await send_json(ws, "state", state="speaking")
+                await ws.send_bytes(pcm)
         except asyncio.CancelledError:
             pass
         except Exception as e:
             logger.debug("voice audio sender stopped: {}", e)
 
     def _reset_turn_tts_state(self) -> None:
-        self._spoken_chars = 0
+        self._spoken = []
         self._spoken_sentence_seq = 0
         self._tool_filler_spoken = False
         self._turn_accumulated = ""
+        self._answer_segments = []
 
     async def _ws_voice_handler(self, request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse(heartbeat=30)
@@ -184,6 +195,8 @@ class VoiceCoordinator:
             await self._ws.close()
         self._ws = ws
         self._device_id = device_id
+        if self._audio_worker:
+            self._audio_worker.cancel()
         self._audio_worker = asyncio.create_task(self._audio_sender())
 
         try:
@@ -195,10 +208,12 @@ class VoiceCoordinator:
                 elif msg.type == aiohttp.WSMsgType.ERROR:
                     break
         finally:
-            self.session.schedule_reaper(self._reap_session)
-            if self._audio_worker:
-                self._audio_worker.cancel()
+            # Only for the connection in use: a page that reconnected already has
+            # its own, and reaping on behalf of the old one would end it.
             if self._ws is ws:
+                self.session.schedule_reaper(self._reap_session)
+                if self._audio_worker:
+                    self._audio_worker.cancel()
                 self._ws = None
 
         return ws
@@ -246,8 +261,12 @@ class VoiceCoordinator:
                     await send_json(ws, "state", state="listening")
             return
         if ftype == "stop_turn":
+            was_active = self._turn_active
+            self._turn_active = False
             await self._cancel_tts()
-            await self._publish_stop()
+            # An answer that is complete only has to stop being spoken.
+            if was_active:
+                await self._publish_stop()
             return
         if ftype == "partial" and self.session.stt_mode == SttMode.CLIENT_STT:
             text = str(payload.get("text") or "")
@@ -258,15 +277,12 @@ class VoiceCoordinator:
             return
 
     async def _handle_start(self, ws: web.WebSocketResponse, payload: dict[str, Any]) -> None:
-        if self.session.state not in (VoiceState.IDLE, VoiceState.UNLOADING):
-            await send_json(
-                ws,
-                "error",
-                code="busy",
-                message="Voice session already active",
-                recoverable=True,
-            )
-            return
+        # A reloaded page, or one whose connection dropped, starts over at once
+        # instead of being told for 30 seconds that its old session is active.
+        if self.session.state != VoiceState.IDLE:
+            await self._end_session("restart", notify=False)
+        self._turn_active = False
+        await self._cancel_tts()
         mode = str(payload.get("mode") or payload.get("stt_mode") or SttMode.SERVER_STT.value)
         try:
             self.session.stt_mode = SttMode(mode)
@@ -331,14 +347,14 @@ class VoiceCoordinator:
 
         # Live partial for the UI, throttled — transcribing every 0.5 s chunk
         # throws away context and costs a forward pass per chunk.
-        now = time.monotonic()
-        if now - self._last_partial_ts < _PARTIAL_INTERVAL_S:
+        if time.monotonic() - self._last_partial_ts < _PARTIAL_INTERVAL_S:
             return
-        self._last_partial_ts = now
         pcm = bytes(self._server_stt_pcm)
         if not utterance_passes_gate(pcm):
             return
         text = await self._transcribe_pcm(pcm)
+        # Counted from the end, or a slow machine would do nothing but partials.
+        self._last_partial_ts = time.monotonic()
         if text:
             self._server_stt_buffer = text
             await send_json(ws, "partial", text=text, is_final=False)
@@ -349,7 +365,15 @@ class VoiceCoordinator:
         try:
             text = await asyncio.to_thread(self.shruti.transcribe_pcm16_16k, pcm)
         except Exception as e:
-            logger.debug("shruti transcribe failed: {}", e)
+            logger.warning("voice: speech recognition failed: {}", e)
+            if self._ws is not None and not self._ws.closed:
+                await send_json(
+                    self._ws,
+                    "error",
+                    code="stt_failed",
+                    message="Sarathy could not make out the audio. The gateway log has the reason.",
+                    recoverable=True,
+                )
             return ""
         return (text or "").strip()
 
@@ -360,6 +384,8 @@ class VoiceCoordinator:
     async def _submit_utterance(self, text: str) -> None:
         if not self.session.is_live or not self._device_id:
             return
+        self._turn_active = True
+        self._reset_turn_tts_state()
         await send_json(self._ws, "state", state="thinking")
         meta = {
             "voice_session": True,
@@ -392,6 +418,7 @@ class VoiceCoordinator:
         await self.channel.bus.publish_inbound(inbound)
 
     async def _cancel_tts(self) -> None:
+        self._speech_epoch += 1
         while not self._audio_queue.empty():
             try:
                 self._audio_queue.get_nowait()
@@ -399,15 +426,16 @@ class VoiceCoordinator:
                 break
         self._reset_turn_tts_state()
 
-    async def _end_session(self, reason: str) -> None:
+    async def _end_session(self, reason: str, *, notify: bool = True) -> None:
         sid = self.session.session_id
 
         async def unload() -> None:
             await asyncio.to_thread(self.woof.unload)
             await asyncio.to_thread(self.shruti.unload)
 
+        self._turn_active = False
         await self.session.teardown(unload)
-        if self._ws and not self._ws.closed:
+        if notify and self._ws and not self._ws.closed:
             await send_json(
                 self._ws,
                 "ended",

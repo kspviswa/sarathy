@@ -45,6 +45,34 @@ describe("when you have finished speaking", () => {
     expect(heard).toEqual(["speech_start"]);
   });
 
+  // An iPhone opens its microphone with a moment of zeros, then turns quiet sound up.
+  // The room was taken for speech, so a sentence was heard but never sent.
+  it.each([0.02, 0.035])("is noticed in a room as loud as %s", (room) => {
+    const { vad, heard } = listen();
+    feed(vad, 300, 0);
+    feed(vad, 1500, room);
+    feed(vad, 3000, 0.13);
+    feed(vad, 1200, room);
+    expect(heard.at(-1)).toBe("speech_end");
+    const before = heard.length;
+    feed(vad, 5000, room);
+    expect(heard).toHaveLength(before);
+    feed(vad, 200, 0.13);
+    expect(heard.at(-1)).toBe("speech_start");
+  });
+
+  it("a sentence the gateway ended is not ended again, and the next one is heard", () => {
+    const { vad, heard } = listen();
+    feed(vad, 200, 0.01);
+    feed(vad, 600, 0.1);
+    feed(vad, 400, 0.05);
+    vad.sentenceEnded();
+    feed(vad, 3000, 0.05);
+    expect(heard).toEqual(["speech_start"]);
+    feed(vad, 200, 0.2);
+    expect(heard).toEqual(["speech_start", "speech_start"]);
+  });
+
   it("the answer leaking into the microphone does not interrupt itself", () => {
     const { vad, heard } = listen();
     feed(vad, 2000, 0.03, true);

@@ -17,6 +17,7 @@ from sarathy.channels.dashboard.server import _CSP, DashboardChannel
 from sarathy.config.loader import save_config
 from sarathy.config.schema import Config
 from sarathy.session.manager import SessionManager
+from sarathy.voice import coordinator
 from sarathy.voice.stripper import strip_for_speech
 from sarathy.voice.voice_session import SttMode, VoiceSession, VoiceState, session_key
 from sarathy.voice.stt_config import DEFAULT_STT_MODEL_ID
@@ -654,6 +655,59 @@ async def test_server_stt_accumulates_whole_utterance(tmp_path: Path, monkeypatc
             voice._submit_utterance.assert_awaited_once()
             assert voice._submit_utterance.await_args.args[0] == f"part{len(seen)}"
             assert voice._server_stt_pcm == bytearray()
+
+
+def _hearing(voice, monkeypatch, texts):
+    """The recogniser returns ``texts`` in turn, then keeps repeating the last one."""
+    left = list(texts)
+    voice.session.stt_mode = SttMode.SERVER_STT
+    voice.shruti._engine = object()
+    monkeypatch.setattr(coordinator, "_PARTIAL_INTERVAL_S", 0)
+    monkeypatch.setattr(
+        voice.shruti,
+        "transcribe_pcm16_16k",
+        lambda _pcm: left.pop(0) if len(left) > 1 else left[0],
+    )
+
+
+_HALF_SECOND = b"\x00\x20" * 8000
+
+
+@pytest.mark.asyncio
+async def test_sentence_is_sent_when_the_words_stop_but_the_noise_does_not(
+    tmp_path, monkeypatch
+) -> None:
+    """A room too loud for the page to notice the pause: heard, shown, never sent."""
+    voice, _, frames, _ = await _armed(tmp_path, monkeypatch)
+    _hearing(voice, monkeypatch, ["What", "What time", "What time is it", "What time is it?"])
+    voice.channel.bus.publish_inbound = AsyncMock()
+    await voice._on_control(voice._ws, json.dumps({"type": "speech_start"}))
+    for _ in range(5):
+        await voice._on_audio(voice._ws, _HALF_SECOND)
+    voice.channel.bus.publish_inbound.assert_not_awaited()
+    for _ in range(8):
+        await voice._on_audio(voice._ws, _HALF_SECOND)
+    # The page notices the pause in the end; that must not undo or repeat the turn.
+    await voice._on_control(voice._ws, json.dumps({"type": "speech_end"}))
+
+    voice.channel.bus.publish_inbound.assert_awaited_once()
+    assert voice.channel.bus.publish_inbound.await_args.args[0].content == "What time is it?"
+    assert [f["text"] for f in frames("partial") if f["is_final"]] == ["What time is it?"]
+    assert frames("state")[-1]["state"] == "thinking"
+
+
+@pytest.mark.asyncio
+async def test_words_already_shown_are_sent_even_if_the_whole_was_quiet(
+    tmp_path, monkeypatch
+) -> None:
+    voice, _, _, _ = await _armed(tmp_path, monkeypatch)
+    _hearing(voice, monkeypatch, ["Good night", ""])
+    voice.channel.bus.publish_inbound = AsyncMock()
+    await voice._on_control(voice._ws, json.dumps({"type": "speech_start"}))
+    await voice._on_audio(voice._ws, _HALF_SECOND)
+    voice._server_stt_pcm = bytearray(b"\x01\x00" * 40000)
+    await voice._on_control(voice._ws, json.dumps({"type": "speech_end"}))
+    assert voice.channel.bus.publish_inbound.await_args.args[0].content == "Good night"
 
 
 # ---------------------------------------------------------------------------

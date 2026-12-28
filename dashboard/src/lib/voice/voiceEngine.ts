@@ -147,6 +147,10 @@ export class VoiceEngine {
             void this.onReady().catch((e) => this.fail(e));
             return;
           case "partial":
+            if (frame.is_final) {
+              this.vad.sentenceEnded();
+              this.updateActivity();
+            }
             this.callbacks.onHeard?.(String(frame.text ?? ""), Boolean(frame.is_final));
             return;
           case "text":

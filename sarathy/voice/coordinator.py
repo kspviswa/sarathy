@@ -36,6 +36,15 @@ _SENTENCE_CLOSED_RE = re.compile(r"(?<!\d)[.!?…][\"')\]*_]*\s*$")
 _MAX_UTTERANCE_BYTES = 16_000 * 2 * 25
 # How often the live partial is refreshed while the user is still speaking.
 _PARTIAL_INTERVAL_S = 0.7
+# The page tells us when the user pauses, by loudness. A noisy room or a phone that
+# boosts quiet sound can hide that pause, so the words decide too: once this much more
+# sound has added none, the sentence is over.
+_NO_NEW_WORDS_BYTES = int(16_000 * 2 * 1.6)
+
+
+def _words(text: str) -> list[str]:
+    """The words alone: a transcript's commas and capitals change while nobody speaks."""
+    return re.findall(r"\w+", text.lower())
 
 
 class VoiceCoordinator:
@@ -63,6 +72,9 @@ class VoiceCoordinator:
         self._server_stt_pcm = bytearray()
         self._last_partial_ts = 0.0
         self._user_speaking = False
+        # Sound received in this utterance, and how much of it the last new word took.
+        self._heard_bytes = 0
+        self._words_at_bytes = 0
 
     def is_live_for(self, msg: OutboundMessage) -> bool:
         if not self.session.is_live or not self.session.session_id:
@@ -238,25 +250,32 @@ class VoiceCoordinator:
             self._server_stt_pcm = bytearray()
             self._server_stt_buffer = ""
             self._last_partial_ts = 0.0
+            self._heard_bytes = 0
+            self._words_at_bytes = 0
             await send_json(ws, "state", state="listening")
             return
         if ftype == "speech_end":
+            # Already sent, because the words had stopped.
+            if not self._user_speaking:
+                return
             self._user_speaking = False
             if self.session.stt_mode == SttMode.SERVER_STT:
                 # Transcribe the whole utterance once. Per-chunk transcription
                 # both loses context and overwrites the buffer, so the final
                 # text ended up being only the last 0.5 s of speech.
                 pcm = bytes(self._server_stt_pcm)
+                shown = self._server_stt_buffer
                 self._server_stt_pcm = bytearray()
                 self._server_stt_buffer = ""
                 self._last_partial_ts = 0.0
-                if not utterance_passes_gate(pcm):
+                # Words already on the user's screen are never dropped: the pause at
+                # the end can make a quiet sentence look like silence as a whole.
+                if not shown and not utterance_passes_gate(pcm):
                     await send_json(ws, "state", state="listening")
                     return
-                text = await self._transcribe_pcm(pcm)
+                text = await self._transcribe_pcm(pcm) or shown
                 if text:
-                    await send_json(ws, "partial", text=text, is_final=True)
-                    await self._submit_utterance(text)
+                    await self._finish_utterance(ws, text, "pause")
                 else:
                     await send_json(ws, "state", state="listening")
             return
@@ -341,6 +360,7 @@ class VoiceCoordinator:
         # Accumulate the utterance; Shruti takes up to 30 s per call, so cap at
         # 25 s (16 kHz mono int16 = 32 000 bytes/s) and drop the oldest audio.
         self._server_stt_pcm.extend(pcm)
+        self._heard_bytes += len(pcm)
         cap = _MAX_UTTERANCE_BYTES
         if len(self._server_stt_pcm) > cap:
             del self._server_stt_pcm[: len(self._server_stt_pcm) - cap]
@@ -355,9 +375,23 @@ class VoiceCoordinator:
         text = await self._transcribe_pcm(pcm)
         # Counted from the end, or a slow machine would do nothing but partials.
         self._last_partial_ts = time.monotonic()
-        if text:
-            self._server_stt_buffer = text
-            await send_json(ws, "partial", text=text, is_final=False)
+        if not text:
+            return
+        if _words(text) != _words(self._server_stt_buffer):
+            self._words_at_bytes = self._heard_bytes
+        self._server_stt_buffer = text
+        if self._heard_bytes - self._words_at_bytes >= _NO_NEW_WORDS_BYTES:
+            self._user_speaking = False
+            self._server_stt_pcm = bytearray()
+            self._server_stt_buffer = ""
+            await self._finish_utterance(ws, text, "no new words")
+            return
+        await send_json(ws, "partial", text=text, is_final=False)
+
+    async def _finish_utterance(self, ws: web.WebSocketResponse, text: str, why: str) -> None:
+        logger.info("voice: sentence of {} characters sent ({})", len(text), why)
+        await send_json(ws, "partial", text=text, is_final=True)
+        await self._submit_utterance(text)
 
     async def _transcribe_pcm(self, pcm: bytes) -> str:
         if not pcm:

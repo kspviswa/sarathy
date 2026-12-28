@@ -31,6 +31,12 @@ const DEFAULTS: Required<EnergyVadOptions> = {
 /** Speech must be this much louder than the room. */
 const OVER_ROOM = 2.5;
 
+/** Sound this much quieter than the voice just heard is the room, not the voice. */
+const UNDER_VOICE = 0.3;
+
+/** A microphone that is still opening sends pure zeros; they say nothing of the room. */
+const NO_SIGNAL = 1e-5;
+
 export class EnergyVad {
   private opts: Required<EnergyVadOptions>;
   private speaking = false;
@@ -38,6 +44,9 @@ export class EnergyVad {
   private silenceMs = 0;
   /** Loudness of the room: falls quickly, rises slowly, so speech barely moves it. */
   private room: number | null = null;
+  /** Average loudness of the voice, and of what follows it, in this sentence. */
+  private voice = 0;
+  private after = 0;
   private onSpeech?: (ev: VadSpeechEvent, ts: number) => void;
   private onBargeIn?: (ts: number) => void;
 
@@ -62,26 +71,43 @@ export class EnergyVad {
     this.loudMs = 0;
     this.silenceMs = 0;
     this.room = null;
+    this.voice = 0;
+    this.after = 0;
+  }
+
+  /** The gateway heard the sentence end first; what still sounds is the room. */
+  sentenceEnded(): void {
+    if (this.speaking) this.settle();
+  }
+
+  private settle(): void {
+    this.speaking = false;
+    // Learned from what was left once the voice stopped, so it is not taken for speech.
+    if (this.after > 0) this.room = this.after;
+    this.silenceMs = 0;
+    this.loudMs = 0;
+    this.voice = 0;
+    this.after = 0;
   }
 
   /** One block's loudness. `playbackActive` while an answer is being spoken. */
   processRms(rms: number, playbackActive: boolean): void {
     const { frameMs, speechThreshold, bargeThreshold, startMs, bargeInMs, endSilenceMs } = this.opts;
     const ts = Math.round(this.opts.now());
-    if (!playbackActive) {
+    if (!playbackActive && rms > NO_SIGNAL) {
       const room = this.room ?? rms;
       const pace = rms < room ? 0.2 : this.speaking ? 0.0005 : 0.002;
       this.room = room + (rms - room) * pace;
     }
     const base = playbackActive && !this.speaking ? bargeThreshold : speechThreshold;
-    const loud = rms >= Math.max(base, (this.room ?? 0) * OVER_ROOM);
+    const loud = rms >= Math.max(base, (this.room ?? 0) * OVER_ROOM, this.voice * UNDER_VOICE);
 
     if (this.speaking) {
+      if (loud) this.voice += (rms - this.voice) * 0.1;
+      this.after = this.after ? this.after + (rms - this.after) * 0.1 : rms;
       this.silenceMs = loud ? 0 : this.silenceMs + frameMs;
       if (this.silenceMs >= endSilenceMs) {
-        this.speaking = false;
-        this.silenceMs = 0;
-        this.loudMs = 0;
+        this.settle();
         this.onSpeech?.("speech_end", ts);
       }
       return;
@@ -90,6 +116,7 @@ export class EnergyVad {
     this.loudMs = loud ? this.loudMs + frameMs : 0;
     if (this.loudMs < (playbackActive ? bargeInMs : startMs)) return;
     this.speaking = true;
+    this.voice = rms;
     this.silenceMs = 0;
     this.loudMs = 0;
     if (playbackActive) this.onBargeIn?.(ts);

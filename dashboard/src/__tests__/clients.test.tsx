@@ -153,9 +153,9 @@ describe("managing machines", () => {
 
 describe("client wording", () => {
   it("uses a secure address when the page itself is secure", () => {
-    expect(gatewayAddress({ protocol: "https:", host: "s.example" })).toBe("wss://s.example/sc");
+    expect(gatewayAddress({ protocol: "https:", host: "s.example" })).toBe("wss://s.example/ws/sc");
     expect(gatewayAddress({ protocol: "http:", host: "10.0.0.2:18790" })).toBe(
-      "ws://10.0.0.2:18790/sc",
+      "ws://10.0.0.2:18790/ws/sc",
     );
   });
 

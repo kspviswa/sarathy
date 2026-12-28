@@ -150,6 +150,10 @@ export function AskResearchProgress({
   const collapse = () => setExpanded(false);
   const last = steps[steps.length - 1];
   const current = stepTitle(last, streaming);
+  const thought = steps.reduce(
+    (text, step) => (step.kind === "reasoning" && step.reasoning ? step.reasoning : text),
+    "",
+  );
 
   const toggleButton = (
     <button
@@ -181,9 +185,10 @@ export function AskResearchProgress({
     >
       {toggleButton}
 
-      {streaming && !expanded && last.kind === "reasoning" && (
-        <div className="pl-[1.375rem]">
-          <LiveTail text={last.reasoning} onOpen={() => setExpanded(true)} />
+      {/* Kept between thoughts, so a search in the middle does not move the page. */}
+      {streaming && !expanded && thought && (
+        <div className="live-room pl-[1.375rem]">
+          <LiveTail text={thought} onOpen={() => setExpanded(true)} />
         </div>
       )}
 

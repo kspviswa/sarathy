@@ -55,7 +55,7 @@ class FakeClient:
         return frame["type"], frame["payload"]
 
     async def login(self, rotated_from=None, sign_with=None):
-        self.ws = await self.http.ws_connect("/sc")
+        self.ws = await self.http.ws_connect("/ws/sc")
         me, nonce = protocol.public_key(self.key), protocol.new_nonce()
         hello = {"public_key": me, "nonce": nonce, "boot_id": self.boot, "version": "0.2.0",
                  "name": "Home Mac", "platform": "darwin", "arch": "arm64"}  # fmt: skip
@@ -233,16 +233,16 @@ async def test_strangers_cannot_fill_the_waiting_list(rig, monkeypatch):
         assert await FakeClient(rig.http, node=name).login() == "pending"
     assert await FakeClient(rig.http, node="c").login() is None
     monkeypatch.setattr(hub_module, "MAX_LOGINS_PER_MINUTE", 3)
-    assert (await rig.http.get("/sc")).status == 429
+    assert (await rig.http.get("/ws/sc")).status == 429
 
 
 async def test_pages_in_a_browser_are_refused(rig):
-    assert (await rig.http.get("/sc", headers={"Origin": "https://evil.example"})).status == 403
+    assert (await rig.http.get("/ws/sc", headers={"Origin": "https://evil.example"})).status == 403
 
 
 @pytest.mark.parametrize("raw", ["{", "[" * 9000, '{"v":2}', "x" * 9000])
 async def test_junk_ends_the_connection_only(rig, raw):
-    ws = await rig.http.ws_connect("/sc")
+    ws = await rig.http.ws_connect("/ws/sc")
     await ws.send_str(raw)
     assert (await ws.receive(timeout=5)).type != aiohttp.WSMsgType.TEXT
     assert await FakeClient(rig.http).login() == "pending"
@@ -386,7 +386,7 @@ async def test_only_a_signed_in_device_can_decide(tmp_path):
     signed_in = {"Authorization": f"Bearer {token}"}
     async with TestClient(TestServer(channel._build_app())) as http:
         client = FakeClient(http)
-        assert await client.login() == "pending"  # /sc itself needs no dashboard token
+        assert await client.login() == "pending"  # /ws/sc itself needs no dashboard token
         listing = await (await http.get("/api/clients", headers=signed_in)).json()
         code = listing["pending"][0]["code"]
         path = "/api/clients/mac/accept"

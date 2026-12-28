@@ -522,7 +522,7 @@ function MobileAppInner() {
 
       {/* ------------------------------------------------- Sessions drawer */}
       {sessionsOpen && (
-        <div className="fixed inset-0 z-40" data-testid="mobile-sessions-drawer">
+        <div className="to-screen-bottom fixed inset-0 z-40" data-testid="mobile-sessions-drawer">
           <button
             type="button"
             aria-label="Close sessions"
@@ -534,7 +534,7 @@ function MobileAppInner() {
             className="absolute inset-y-0 left-0 flex w-[88%] max-w-sm flex-col bg-background shadow-xl"
             data-testid="mobile-sessions-drawer-panel"
           >
-            <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
+            <div className="safe-top flex items-center justify-between gap-2 border-b px-4 pb-3">
               <h2 className="text-base font-semibold">Sessions</h2>
               <Button
                 variant="ghost"
@@ -558,10 +558,10 @@ function MobileAppInner() {
       {/* ----------------------------------------------------- Files sheet */}
       {filesSheet.open && (
         <div
-          className="fixed inset-0 z-40 flex flex-col bg-background"
+          className="to-screen-bottom fixed inset-0 z-40 flex flex-col bg-background"
           data-testid="mobile-files-sheet"
         >
-          <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
+          <div className="safe-top flex items-center justify-between gap-2 border-b px-4 pb-3">
             <h2 className="flex items-center gap-2 text-base font-semibold">
               <Folder className="size-4" />
               Files

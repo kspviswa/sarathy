@@ -126,10 +126,10 @@ class SatellitesConfig(Base):
 
 
 class ClientsConfig(Base):
-    """Sarathy Clients: other machines that connect to ``/sc`` on the dashboard's port.
+    """Sarathy Clients: other machines that connect to ``/ws/sc`` on the dashboard's port.
 
     A client can do nothing until a person accepts it in the dashboard, and what it
-    offers is decided on that machine. Turn this off to close ``/sc`` altogether.
+    offers is decided on that machine. Turn this off to close ``/ws/sc`` altogether.
     """
 
     enabled: bool = True

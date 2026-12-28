@@ -73,9 +73,12 @@ export class VoiceCapture {
     analyser.fftSize = 1024;
     source.connect(analyser);
     this.analyser = analyser;
-    // From the root: the phone page lives at /mobile, and nothing is served below it.
-    const workletUrl = `${window.location.origin}/voice-capture-processor.js`;
-    await ctx.audioWorklet.addModule(workletUrl);
+    // Beside the page, not at the site's root: the dashboard can live in a folder of a
+    // site (/dashboard/), where the root belongs to something else.
+    const workletUrl = new URL("voice-capture-processor.js", document.baseURI).href;
+    await ctx.audioWorklet.addModule(workletUrl).catch(() => {
+      throw new Error("Voice could not load. Close Sarathy, open it again and retry.");
+    });
     const node = new AudioWorkletNode(ctx, "voice-capture-processor");
     source.connect(node);
     node.port.onmessage = (ev: MessageEvent<{ pcm?: ArrayBuffer; rms?: number }>) => {

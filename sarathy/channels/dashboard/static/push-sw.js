@@ -39,13 +39,15 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = (event.notification.data && event.notification.data.url) || "/";
+  // Within the app's own folder: "/" can be another site's front page.
+  const path = (event.notification.data && event.notification.data.url) || "/";
+  const target = new URL(path.replace(/^\/+/, ""), self.registration.scope).href;
 
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ("focus" in client) {
-          if ("navigate" in client && client.url !== new URL(target, self.location.origin).href) {
+          if ("navigate" in client && client.url !== target) {
             return client.navigate(target).then((navigated) => navigated && navigated.focus());
           }
           return client.focus();

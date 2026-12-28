@@ -233,6 +233,11 @@
   .standalone-fix {
     height: 100vh; /* fallback for very old browsers */
     height: 100dvh; /* tracks the toolbars / keyboard where supported */
+    height: var(--app-height, 100dvh); /* set by lib/viewportGap.ts */
+  }
+  /* A layer over the whole app reaches the real bottom edge too. */
+  .to-screen-bottom.to-screen-bottom {
+    bottom: calc(-1 * var(--view-gap, 0px));
   }
   .no-scrollbar::-webkit-scrollbar {
     display: none;
@@ -456,10 +461,37 @@
 .md.md-small ol {
   @apply my-2;
 }
-/* The newest lines of a text being written: older ones fade out at the top. */
-.live-tail {
-  -webkit-mask-image: linear-gradient(to bottom, transparent, black 60%);
-  mask-image: linear-gradient(to bottom, transparent, black 60%);
+/* The newest lines of a text being written: older ones dissolve at the top, and the
+   last line is always the clear one. */
+.live-tail[data-full="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black 66%);
+  mask-image: linear-gradient(to bottom, transparent, black 66%);
+}
+.live-tail-text {
+  transition: transform 260ms ease-out;
+}
+/* Room for the live text: it opens when thinking starts and closes when the answer
+   is done, instead of the page dropping by its height at once. */
+.live-room {
+  overflow: hidden;
+  height: 5rem;
+  transition: height 220ms ease-out;
+  animation: live-room-open 220ms ease-out;
+}
+.live-room[data-closed="true"] {
+  height: 0;
+}
+@keyframes live-room-open {
+  from {
+    height: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-tail-text,
+  .live-room {
+    transition: none;
+    animation: none;
+  }
 }
 .md img {
   @apply my-2 max-h-64 rounded-lg;

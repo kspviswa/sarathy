@@ -57,6 +57,7 @@ import { SlashUsageCard, useSlashUsage } from "@/components/SlashUsageCard";
 import { ThinkingSection } from "@/components/ThinkingSection";
 import { TurnSegments } from "@/components/AssistantTurn";
 import { UsageFooter } from "@/components/UsageFooter";
+import { newRecorder, recordingFile } from "@/lib/recorder";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { hasMermaidBlock, MermaidDiagram } from "@/lib/diagram";
@@ -349,19 +350,14 @@ export function ChatView({
   const startRecording = useCallback(async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mr = new MediaRecorder(stream, {
-        mimeType: "audio/webm;codecs=opus",
-      });
+      const mr = newRecorder(stream);
       const chunks: Blob[] = [];
       mr.ondataavailable = (e) => {
         if (e.data.size > 0) chunks.push(e.data);
       };
       mr.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
-        const file = new File(chunks, `voice-${Date.now()}.webm`, {
-          type: "audio/webm",
-        });
-        addFiles([file]);
+        addFiles([recordingFile(chunks, mr.mimeType)]);
       };
       mediaRecorderRef.current = mr;
       mr.start();
@@ -538,7 +534,7 @@ export function ChatView({
         </div>
       </div>
 
-      <div className="safe-bottom bg-background px-3 pb-2 pt-1">
+      <div className="bg-background px-3 pb-2 pt-1">
         {/* Visually hidden but RENDERED (not display:none): iOS Safari ignores
           programmatic .click() on a display:none file input, so the attach
           button silently does nothing there. sr-only keeps it clickable. */}
@@ -749,7 +745,7 @@ export function ChatView({
 
       {/* --------------------------------------------- attachment source sheet */}
       {attachSheetOpen && (
-        <div className="fixed inset-0 z-50" data-testid="mobile-attach-sheet">
+        <div className="to-screen-bottom fixed inset-0 z-50" data-testid="mobile-attach-sheet">
           <button
             type="button"
             aria-label="Close attachment menu"
@@ -758,7 +754,7 @@ export function ChatView({
             className="absolute inset-0 h-full w-full bg-black/60"
           />
           <div
-            className="absolute inset-x-0 bottom-0 flex flex-col gap-1 rounded-t-2xl border-t bg-background p-3 pb-6"
+            className="absolute inset-x-0 bottom-0 flex flex-col gap-1 rounded-t-2xl border-t bg-background p-3 pb-[max(env(safe-area-inset-bottom),1.5rem)]"
             data-testid="mobile-attach-sheet-panel"
           >
             <button

@@ -108,6 +108,8 @@ export function ThinkingSection({
   const rootRef = useRef<HTMLDivElement>(null);
   const startTimeRef = useRef(Date.now());
   const [elapsed, setElapsed] = useState(0);
+  /** Watched while it ran, so its live text has room to give back when it ends. */
+  const wasLive = useRef(!done);
 
   useEffect(() => {
     if (done) {
@@ -207,9 +209,9 @@ export function ThinkingSection({
           <span className="font-medium thinking-shimmer">Thinking</span>
         </div>
       )}
-      {!done && !isOpen && thinkingContent && (
-        <div className="pb-2 pl-[1.125rem]">
-          <LiveTail text={thinkingContent} onOpen={() => setInternalOpen(true)} />
+      {wasLive.current && !isOpen && thinkingContent && (
+        <div className="live-room pl-[1.125rem]" data-closed={done ? "true" : "false"}>
+          {!done && <LiveTail text={thinkingContent} onOpen={() => setInternalOpen(true)} />}
         </div>
       )}
       {isOpen && hasContent && (

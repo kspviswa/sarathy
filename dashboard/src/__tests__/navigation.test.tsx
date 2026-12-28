@@ -442,18 +442,13 @@ describe("Left rail branding", () => {
 
 describe("Notification sidebar", () => {
   beforeEach(() => {
-    // Split toggle + bell control (spec 125 §B1): start with notifications on
-    // so the bell (which only renders when enabled) is present.
     localStorage.setItem("sarathy_notifications_enabled", "true");
   });
 
-  it("shows the toggle first and one enabled bell with an unread badge", async () => {
+  it("shows one bell with an unread badge", async () => {
     await renderApp();
-    // Toggle first, bell second, inside one controls group (spec 125 §B1).
     const controls = screen.getByTestId("notification-controls");
     expect(controls).toHaveAttribute("data-enabled", "true");
-    const toggle = within(controls).getByTestId("notifications-toggle");
-    expect(toggle).toHaveAttribute("aria-checked", "true");
     const bells = within(controls).getAllByTestId("notifications-bell");
     expect(bells).toHaveLength(1);
     expect(screen.queryByTestId("notifications-badge")).not.toBeInTheDocument();
@@ -470,29 +465,15 @@ describe("Notification sidebar", () => {
     expect(within(panel).getByTestId("notifications-switch")).toBeInTheDocument();
   });
 
-  it("hides the bell entirely when the top-bar toggle turns notifications off", async () => {
+  it("the panel's switch turns notifications off and drops the badge", async () => {
     await renderApp();
-    expect(screen.getByTestId("notifications-bell")).toBeInTheDocument();
-
     emitNotification({ title: "Ping", timestamp: new Date().toISOString() });
     expect(screen.getByTestId("notifications-badge")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId("notifications-toggle"));
-
-    // Off: no bell at all (not a bell-off icon), no badge, pref persisted.
-    expect(screen.queryByTestId("notifications-bell")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("notifications-badge")).not.toBeInTheDocument();
-    expect(screen.getByTestId("notifications-toggle")).toHaveAttribute("aria-checked", "false");
-    expect(localStorage.getItem("sarathy_notifications_enabled")).toBe("false");
-  });
-
-  it("the panel switch also disables notifications and closes the panel", async () => {
-    await renderApp();
     fireEvent.click(screen.getByTestId("notifications-bell"));
-    fireEvent.click(within(screen.getByTestId("notifications-panel")).getByTestId("notifications-switch"));
+    fireEvent.click(screen.getByTestId("notifications-switch"));
 
-    expect(screen.queryByTestId("notifications-panel")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("notifications-bell")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifications-badge")).not.toBeInTheDocument();
+    expect(screen.getByTestId("notifications-bell")).toBeInTheDocument();
     expect(localStorage.getItem("sarathy_notifications_enabled")).toBe("false");
   });
 

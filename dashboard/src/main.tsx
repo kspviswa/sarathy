@@ -12,9 +12,11 @@ import {
 } from "@/lib/appearanceFonts";
 import { installPreloadErrorReload } from "@/lib/chunkReload";
 import { LightboxProvider } from "@/lib/lightbox";
+import { installViewportGapFix } from "@/lib/viewportGap";
 import "./index.css";
 
 installPreloadErrorReload();
+installViewportGapFix();
 // Re-apply persisted faces (HTML bootstrap already set them pre-paint).
 applyAppearanceFonts(readAppFont(), readComposedFont());
 

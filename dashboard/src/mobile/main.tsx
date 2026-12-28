@@ -12,9 +12,11 @@ import {
 } from "@/lib/appearanceFonts";
 import { installPreloadErrorReload } from "@/lib/chunkReload";
 import { LightboxProvider } from "@/lib/lightbox";
+import { installViewportGapFix } from "@/lib/viewportGap";
 import "../index.css";
 
 installPreloadErrorReload();
+installViewportGapFix();
 applyAppearanceFonts(readAppFont(), readComposedFont());
 
 createRoot(document.getElementById("root")!).render(

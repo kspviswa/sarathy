@@ -1,5 +1,7 @@
 import { Download, Paperclip } from "lucide-react";
 
+import { useState } from "react";
+
 import { cn } from "@/lib/utils";
 
 const IMAGE_EXTS = new Set([
@@ -67,9 +69,7 @@ export function MediaAttachment({
   }
 
   if (kind === "audio") {
-    return (
-      <audio controls src={href} className="my-1 w-full max-w-xs" />
-    );
+    return <AudioAttachment href={href} onPrimary={onPrimary} />;
   }
 
   return (
@@ -83,6 +83,31 @@ export function MediaAttachment({
       <Download className="hidden size-4 sm:inline" />
       <span className="truncate">{name}</span>
     </a>
+  );
+}
+
+/** A width of its own: inside a bubble that fits its content the player shrinks to a dot. */
+function AudioAttachment({ href, onPrimary }: { href: string; onPrimary: boolean }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <p className={cn("my-1 text-sm", !onPrimary && "text-muted-foreground")}>
+        This browser can't play the recording.{" "}
+        <a href={href} download className="font-medium underline underline-offset-2">
+          Download it
+        </a>
+      </p>
+    );
+  }
+  return (
+    <audio
+      controls
+      preload="metadata"
+      src={href}
+      onError={() => setFailed(true)}
+      className="my-1 h-11 w-64 max-w-full"
+      data-testid="chat-media-audio"
+    />
   );
 }
 

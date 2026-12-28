@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 /**
  * The chat's scroll anchor, shared by BOTH SPAs (spec 141 §A).
@@ -208,7 +208,8 @@ export function useChatScroll(
 
   // Auto-follow: keep the newest content in view only while the reader is
   // pinned. Runs on `streaming` too, since a turn grows without adding messages.
-  useEffect(() => {
+  // Before paint: a frame drawn at the old offset is a visible jump on every chunk.
+  useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el || !nearBottomRef.current) return;
     el.scrollTop = el.scrollHeight;

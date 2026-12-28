@@ -1,11 +1,11 @@
-import { Maximize2 } from "lucide-react";
+import { Maximize2, X } from "lucide-react";
 import { useState } from "react";
 
 import { copyText } from "@/components/ask/copy";
 import { MarkdownBubble } from "@/components/MarkdownBubble";
 import { Button } from "@/components/ui/button";
 import { Collapsible } from "@/components/ui/collapsible";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
 /**
  * A long text on a page of other things: read it in place at its full length, or
@@ -42,15 +42,24 @@ export function ReadingSection({
         <Maximize2 className="size-4" />
       </Button>
       <Dialog open={full} onOpenChange={setFull}>
-        <DialogContent className="safe-top safe-bottom flex h-dvh max-h-dvh w-screen max-w-none flex-col gap-0 rounded-none p-0 sm:h-[92dvh] sm:w-[calc(100vw-3rem)] sm:max-w-6xl sm:rounded-xl [&>button]:top-5">
-          <div className="flex items-center gap-2 border-b py-2 pl-5 pr-12">
+        <DialogContent
+          ownClose
+          className="left-0 top-0 flex h-[var(--app-height,100dvh)] max-h-none w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 p-0 sm:left-1/2 sm:top-1/2 sm:h-[92dvh] sm:w-[calc(100vw-3rem)] sm:max-w-6xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl sm:border"
+        >
+          {/* The row clears the phone's status bar, so its buttons can be reached. */}
+          <div className="flex items-center gap-1 border-b pb-1 pl-5 pr-2 pt-[max(env(safe-area-inset-top),0.25rem)]">
             <DialogTitle className="min-w-0 flex-1 truncate text-base">{title}</DialogTitle>
-            <Button variant="ghost" size="sm" onClick={() => void copyText(content)}>
+            <Button variant="ghost" className="h-11 px-3" onClick={() => void copyText(content)}>
               Copy
             </Button>
+            <DialogClose asChild>
+              <Button variant="ghost" size="icon" className="size-11" aria-label="Close">
+                <X className="size-5" />
+              </Button>
+            </DialogClose>
           </div>
           <DialogDescription className="sr-only">The whole text</DialogDescription>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-8" tabIndex={0}>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-[max(env(safe-area-inset-bottom),1.25rem)] pt-5 sm:px-8" tabIndex={0}>
             <MarkdownBubble content={content} />
           </div>
         </DialogContent>

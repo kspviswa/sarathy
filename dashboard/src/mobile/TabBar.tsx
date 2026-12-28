@@ -50,7 +50,7 @@ export function TabBar<T extends string>({
   return (
     <>
       {moreOpen && (
-        <div className="fixed inset-0 z-40" data-testid="mobile-more-sheet">
+        <div className="to-screen-bottom fixed inset-0 z-40" data-testid="mobile-more-sheet">
           <button
             type="button"
             aria-label="Close more"

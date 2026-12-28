@@ -160,6 +160,7 @@ _MEDIA_CONTENT_TYPES = {
     ".mp3": "audio/mpeg",
     ".wav": "audio/wav",
     ".flac": "audio/flac",
+    ".webm": "audio/webm",
     ".mp4": "video/mp4",
     ".mov": "video/quicktime",
 }

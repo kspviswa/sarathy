@@ -322,7 +322,7 @@ export function StatusPanel({
               title="Open the mobile site"
               aria-label="Open the mobile site"
               onClick={() => {
-                window.location.href = "/mobile?view=mobile";
+                window.location.href = "mobile?view=mobile";
               }}
             >
               <Smartphone />
@@ -334,7 +334,7 @@ export function StatusPanel({
               title="Open desktop site"
               aria-label="Open desktop site"
               onClick={() => {
-                window.location.href = "/?view=desktop";
+                window.location.href = "./?view=desktop";
               }}
             >
               <Smartphone className="rotate-90" />

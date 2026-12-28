@@ -81,6 +81,9 @@ function dropStrayRuntimeContextLines(lines: string[]): string[] {
  */
 const MACHINE_LINE = /^\[(image|voice|audio|file): (.+)\]$/;
 
+/** The line that names a turn's files for the agent (`ATTACHED_MEDIA_MARKER`). */
+const ATTACHED_LINE = /^\[attached media: (.+)\]$/;
+
 /**
  * The session-topic machine marker the agent appends to its final response:
  * `<topic>{"set": "..."}</topic>`. It is agent-only metadata — the gateway
@@ -122,7 +125,7 @@ export function cleanRenderedContent(content: string): string {
   if (!content) return "";
   return stripTopicMarker(stripRuntimeContext(content))
     .split("\n")
-    .filter((line) => !MACHINE_LINE.test(line.trim()))
+    .filter((line) => !MACHINE_LINE.test(line.trim()) && !ATTACHED_LINE.test(line.trim()))
     .join("\n")
     .trim();
 }
@@ -133,6 +136,13 @@ export function extractMediaPaths(content: string): string[] {
   for (const line of (content || "").split("\n")) {
     const m = line.trim().match(MACHINE_LINE);
     if (m) paths.push(m[2]);
+  }
+  // The same files, usually; the only record of them when nothing else names them.
+  if (paths.length === 0) {
+    for (const line of (content || "").split("\n")) {
+      const m = line.trim().match(ATTACHED_LINE);
+      if (m) paths.push(...m[1].split(", "));
+    }
   }
   return paths;
 }

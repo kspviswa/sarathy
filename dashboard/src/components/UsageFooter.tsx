@@ -34,8 +34,8 @@ export function UsageFooter({
   streaming?: boolean;
   /** Any value that changes when the session's usage may have changed. */
   revision?: number | string;
-  /** Tighter text/spacing for narrow (mobile) footers so the strip stays one
-   *  line instead of wrapping to two and inflating the composer block. */
+  /** The phone's version: one line that never wraps, with the context left, the cost
+   *  and the model. The Status page has the rest. */
   compact?: boolean;
   className?: string;
 }) {
@@ -87,15 +87,15 @@ export function UsageFooter({
     return (
       <div
         className={cn(
-          "flex flex-wrap items-center px-1 text-muted-foreground",
-          compact ? "gap-x-2 gap-y-0 text-[10px]" : "gap-x-3 gap-y-1 text-[11px]",
+          "flex items-center px-1 text-muted-foreground",
+          compact ? "gap-x-3 text-[11px]" : "flex-wrap gap-x-3 gap-y-1 text-[11px]",
           className,
         )}
         data-testid="usage-footer"
       >
-        <span className="ml-auto truncate font-medium text-foreground/80" data-testid="footer-model">
+        <span className="ml-auto min-w-0 truncate font-medium text-foreground/80" data-testid="footer-model">
           {data.model}
-          {data.provider ? ` · ${data.provider}` : ""}
+          {data.provider && !compact ? ` · ${data.provider}` : ""}
         </span>
       </div>
     );
@@ -115,32 +115,34 @@ export function UsageFooter({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center px-1 text-muted-foreground",
-        compact ? "gap-x-2 gap-y-0 text-[10px]" : "gap-x-3 gap-y-1 text-[11px]",
+        "flex items-center px-1 text-muted-foreground",
+        compact ? "gap-x-3 text-[11px]" : "flex-wrap gap-x-3 gap-y-1 text-[11px]",
         className,
       )}
       data-testid="usage-footer"
     >
-      <span
-        className="inline-flex items-center gap-1 tabular-nums"
-        data-testid="footer-tokens"
-      >
-        <Zap className="size-3" aria-hidden="true" />
-        {fmtTokens(data.tokens)} tkn
-      </span>
-      {data.tokensPerSec > 0 && (
+      {!compact && (
+        <span className="inline-flex items-center gap-1 tabular-nums" data-testid="footer-tokens">
+          <Zap className="size-3" aria-hidden="true" />
+          {fmtTokens(data.tokens)} tkn
+        </span>
+      )}
+      {!compact && data.tokensPerSec > 0 && (
         <span className="tabular-nums" data-testid="footer-tps">
           @ {data.tokensPerSec.toFixed(1)} tps
         </span>
       )}
-      <span
-        className="inline-flex items-center gap-1 tabular-nums"
-        data-testid="footer-cost"
-      >
-        <CircleDollarSign className="size-3" aria-hidden="true" />
-        {data.cost === null ? "—" : `$${data.cost.toFixed(4)}`} session
-      </span>
-      {data.topic && (
+      {!(compact && data.cost === null) && (
+        <span
+          className="inline-flex shrink-0 items-center gap-1 tabular-nums"
+          data-testid="footer-cost"
+        >
+          <CircleDollarSign className="size-3" aria-hidden="true" />
+          {data.cost === null ? "—" : `$${data.cost.toFixed(compact ? 2 : 4)}`}
+          {compact ? "" : " session"}
+        </span>
+      )}
+      {!compact && data.topic && (
         <span className="inline-flex items-center gap-1" data-testid="footer-topic">
           <Tag className="size-3" />
           {data.topic}
@@ -148,18 +150,19 @@ export function UsageFooter({
       )}
       {contextPct !== null && contextPct !== undefined && (
         <span
-          className={cn("inline-flex items-center gap-1 tabular-nums", contextTone)}
+          className={cn("inline-flex shrink-0 items-center gap-1 tabular-nums", contextTone)}
           data-testid="footer-context"
         >
           <Gauge className="size-3" />
-          ctx {contextPct}% ({fmtTokens(data.contextUsedTokens ?? 0)}/
-          {fmtTokens(data.contextLength ?? 0)})
+          {compact
+            ? `${contextPct}% of context`
+            : `ctx ${contextPct}% (${fmtTokens(data.contextUsedTokens ?? 0)}/${fmtTokens(data.contextLength ?? 0)})`}
         </span>
       )}
       {data.model && (
-        <span className="ml-auto truncate font-medium text-foreground/80" data-testid="footer-model">
+        <span className="ml-auto min-w-0 truncate font-medium text-foreground/80" data-testid="footer-model">
           {data.model}
-          {data.provider ? ` · ${data.provider}` : ""}
+          {data.provider && !compact ? ` · ${data.provider}` : ""}
         </span>
       )}
     </div>

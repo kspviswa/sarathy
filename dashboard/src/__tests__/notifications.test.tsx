@@ -249,7 +249,7 @@ function renderControls(enabled: boolean | null) {
   return { ...utils, onEnabledChange };
 }
 
-describe("NotificationControls (toggle first, bell second)", () => {
+describe("NotificationControls (one bell)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubGlobal("navigator", {
@@ -264,26 +264,11 @@ describe("NotificationControls (toggle first, bell second)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("renders the toggle when notifications are OFF, and no bell", () => {
+  it("is one bell, struck through and without a count while notifications are off", () => {
     renderControls(false);
-    expect(screen.getByTestId("notifications-toggle")).toBeInTheDocument();
-    expect(screen.getByTestId("notifications-toggle")).toHaveAttribute("aria-checked", "false");
-    expect(screen.queryByTestId("notifications-bell")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("notification-controls")).getAllByRole("button")).toHaveLength(1);
+    expect(screen.getByTestId("notifications-bell")).toHaveAccessibleName("Notifications, off");
     expect(screen.queryByTestId("notifications-badge")).not.toBeInTheDocument();
-  });
-
-  it("renders toggle THEN bell when enabled, in that order", () => {
-    renderControls(true);
-    const controls = screen.getByTestId("notification-controls");
-    const toggle = within(controls).getByTestId("notifications-toggle");
-    const bell = within(controls).getByTestId("notifications-bell");
-
-    expect(toggle).toBeInTheDocument();
-    expect(bell).toBeInTheDocument();
-    // The toggle must come first in the top bar.
-    expect(
-      toggle.compareDocumentPosition(bell) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
   });
 
   it("shows the unread badge count on the bell", () => {
@@ -291,16 +276,17 @@ describe("NotificationControls (toggle first, bell second)", () => {
     expect(screen.getByTestId("notifications-badge")).toHaveTextContent("2");
   });
 
-  it("renders no bell and a disabled toggle while the pref is still resolving", () => {
+  it("waits for the saved preference before it can be used", () => {
     renderControls(null);
-    expect(screen.getByTestId("notifications-toggle")).toBeDisabled();
-    expect(screen.queryByTestId("notifications-bell")).not.toBeInTheDocument();
+    expect(screen.getByTestId("notifications-bell")).toBeDisabled();
   });
 
-  it("toggling off asks the caller to disable notifications", () => {
+  it("can be turned back on from the panel, which stays open", () => {
     const { onEnabledChange } = renderControls(true);
-    fireEvent.click(screen.getByTestId("notifications-toggle"));
+    fireEvent.click(screen.getByTestId("notifications-bell"));
+    fireEvent.click(screen.getByTestId("notifications-switch"));
     expect(onEnabledChange).toHaveBeenCalledWith(false);
+    expect(screen.getByTestId("notifications-panel")).toBeInTheDocument();
   });
 });
 

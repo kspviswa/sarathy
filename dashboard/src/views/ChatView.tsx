@@ -95,6 +95,7 @@ import {
 } from "@/lib/transcript";
 import type { SlashCommand } from "@/lib/palette";
 import { UIBlock, hasOpenUIBlock } from "@/lib/uiBlocks";
+import { newRecorder, recordingFile } from "@/lib/recorder";
 import { cn } from "@/lib/utils";
 
 export interface ChatMessage {
@@ -564,23 +565,14 @@ export function ChatView({
   const startRecording = useCallback(async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mr = new MediaRecorder(stream, {
-        mimeType: "audio/webm;codecs=opus",
-      });
+      const mr = newRecorder(stream);
       const chunks: Blob[] = [];
       mr.ondataavailable = (e) => {
         if (e.data.size > 0) chunks.push(e.data);
       };
       mr.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
-        const file = new File(
-          [new Blob(chunks, { type: "audio/webm" })],
-          `voice-${Date.now()}.webm`,
-          {
-            type: "audio/webm",
-          },
-        );
-        addFiles([file]);
+        addFiles([recordingFile(chunks, mr.mimeType)]);
       };
       mediaRecorderRef.current = mr;
       mr.start();

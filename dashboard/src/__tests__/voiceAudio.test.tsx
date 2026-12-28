@@ -83,7 +83,7 @@ describe("the microphone", () => {
 
   it("loads its helper from the root on the phone page too", async () => {
     const addModule = vi.fn(() => Promise.reject(new Error("stop here")));
-    window.history.replaceState({}, "", "/mobile");
+    window.history.replaceState({}, "", "/dashboard/mobile");
     vi.stubGlobal("navigator", {
       ...navigator,
       mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) },
@@ -95,8 +95,8 @@ describe("the microphone", () => {
       resume() { return Promise.resolve(); }
       close() { return Promise.resolve(); }
     });
-    await expect(new VoiceCapture().start()).rejects.toThrow("stop here");
-    expect(addModule).toHaveBeenCalledWith(`${window.location.origin}/voice-capture-processor.js`);
+    await expect(new VoiceCapture().start()).rejects.toThrow(/could not load/);
+    expect(addModule).toHaveBeenCalledWith(`${window.location.origin}/dashboard/voice-capture-processor.js`);
     window.history.replaceState({}, "", "/");
   });
 

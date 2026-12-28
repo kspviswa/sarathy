@@ -23,8 +23,7 @@ import { cn } from "@/lib/utils";
  * The click-catcher below is transparent on purpose: it only exists so a click
  * outside closes the panel. It carries NO background, so nothing dims.
  *
- * The header keeps a secondary enable/disable switch; the primary toggle lives
- * in the top bar beside the bell (`NotificationControls`).
+ * The switch under the header is the one place notifications are turned on or off.
  *
  * It renders through a portal on <body>: the panel is `position: fixed`, and
  * the top bar that hosts the bell has a `backdrop-filter`, which makes it a
@@ -106,7 +105,7 @@ export function NotificationCenter({
       />
       <aside
         className={cn(
-          "safe-top safe-bottom fixed inset-y-0 right-0 z-50 flex w-full max-w-sm animate-[notify-slide-in_180ms_ease-out] flex-col border-l border-border bg-background/95 shadow-[0_0_40px_-8px_rgb(0_0_0/0.35)] backdrop-blur-md supports-[backdrop-filter]:bg-background/80",
+          "to-screen-bottom safe-top safe-bottom fixed inset-y-0 right-0 z-50 flex w-full max-w-sm animate-[notify-slide-in_180ms_ease-out] flex-col border-l border-border bg-background/95 shadow-[0_0_40px_-8px_rgb(0_0_0/0.35)] backdrop-blur-md supports-[backdrop-filter]:bg-background/80",
           className,
         )}
         role="dialog"
@@ -156,13 +155,12 @@ export function NotificationCenter({
               htmlFor="notifications-enabled"
               className="flex flex-1 items-center gap-2 text-sm"
             >
-              Notifications
+              Allow notifications
             </label>
             <Switch
               id="notifications-enabled"
               checked={notificationsEnabled}
               onCheckedChange={(checked) => {
-                if (!checked) onOpenChange(false);
                 onNotificationsEnabledChange(checked);
               }}
               data-testid="notifications-switch"
@@ -176,7 +174,7 @@ export function NotificationCenter({
               className="px-4 py-10 text-center text-sm text-muted-foreground"
               data-testid="notifications-empty"
             >
-              No notifications yet
+              {notificationsEnabled ? "No notifications yet" : "Notifications are off"}
             </p>
           ) : (
             <ul>

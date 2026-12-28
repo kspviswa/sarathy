@@ -27,11 +27,12 @@ export function describeMachine(client: ClientPlatform): string {
     .join(", ");
 }
 
-/** The address a machine gives to `sc pair`: this same server, over WebSocket. */
+/** The address a machine gives to `sc pair`. Under /ws, so a proxy that already passes the
+ *  dashboard's own connection on needs nothing more. */
 export function gatewayAddress(
   location: Pick<Location, "protocol" | "host"> = window.location,
 ): string {
-  return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/sc`;
+  return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/sc`;
 }
 
 /** Accepted machines first, then online before offline, then by name. */

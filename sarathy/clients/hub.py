@@ -112,7 +112,7 @@ class ClientHub:
     # -------------------------------------------------------------- connection
 
     def mount(self, app: web.Application) -> None:
-        app.router.add_get("/sc", self.handle)
+        app.router.add_get("/ws/sc", self.handle)
         app.on_shutdown.append(self._close_all)
 
     async def _close_all(self, _app: web.Application) -> None:

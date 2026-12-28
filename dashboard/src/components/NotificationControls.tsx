@@ -1,9 +1,7 @@
-import { Loader2 } from "lucide-react";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
 
 import { NotificationBell } from "@/components/NotificationBell";
-import { NotificationToggle } from "@/components/NotificationToggle";
 import { api } from "@/lib/api";
 import {
   describePushSupport,
@@ -16,18 +14,11 @@ import type { AppNotification } from "@/lib/useNotifications";
 import { cn } from "@/lib/utils";
 
 /**
- * Top-bar notification controls: TOGGLE first, BELL second (spec 125 §B1).
+ * The top bar's bell, and what turning notifications on and off does (web push
+ * subscribe and unsubscribe, best effort).
  *
- * The two were one merged control before, which made "is it on?" and "what
- * did I miss?" the same button and hid the unread count whenever notifications
- * were off. They are now separate:
- *  - `NotificationToggle` is always visible and owns enable/disable (web-push
- *    subscribe/unsubscribe, best-effort).
- *  - `NotificationBell` renders only when enabled and carries the unread badge.
- *
- * `enabled` is `null` until the persisted preference resolves; the toggle is
- * disabled and the bell stays hidden during that window so neither control
- * flashes the wrong state.
+ * `enabled` is `null` until the saved preference is read; the bell waits for it, so it
+ * never shows the wrong state.
  */
 export function NotificationControls({
   enabled,
@@ -98,7 +89,6 @@ export function NotificationControls({
   }, [onEnabledChange]);
 
   const disable = useCallback(async () => {
-    setOpen(false);
     onEnabledChange(false);
     let unsubscribed = false;
     try {
@@ -120,35 +110,25 @@ export function NotificationControls({
       data-resolved={resolved ? "true" : "false"}
       data-enabled={isOn ? "true" : "false"}
     >
-      <NotificationToggle
-        checked={isOn}
+      <NotificationBell
         disabled={!resolved || busy}
-        onCheckedChange={(checked) => {
+        open={open}
+        onOpenChange={setOpen}
+        notifications={notifications}
+        unreadIds={unreadIds}
+        onMarkAllRead={onMarkAllRead}
+        onMarkRead={onMarkRead}
+        onNavigate={onNavigate}
+        onReply={onReply}
+        onDelete={onDelete}
+        onClearAll={onClearAll}
+        swipeToDismiss={swipeToDismiss}
+        notificationsEnabled={isOn || !resolved}
+        onNotificationsEnabledChange={(checked) => {
           if (checked) void enable();
           else void disable();
         }}
       />
-      {busy && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
-      {resolved && isOn && (
-        <NotificationBell
-          open={open}
-          onOpenChange={setOpen}
-          notifications={notifications}
-          unreadIds={unreadIds}
-          onMarkAllRead={onMarkAllRead}
-          onMarkRead={onMarkRead}
-          onNavigate={onNavigate}
-          onReply={onReply}
-          onDelete={onDelete}
-          onClearAll={onClearAll}
-          swipeToDismiss={swipeToDismiss}
-          notificationsEnabled={isOn}
-          onNotificationsEnabledChange={(checked) => {
-            if (checked) void enable();
-            else void disable();
-          }}
-        />
-      )}
     </div>
   );
 }

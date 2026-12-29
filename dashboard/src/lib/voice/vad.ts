@@ -19,7 +19,7 @@ export interface EnergyVadOptions {
 }
 
 const DEFAULTS: Required<EnergyVadOptions> = {
-  speechThreshold: 0.012,
+  speechThreshold: 0.006,
   startMs: 60,
   endSilenceMs: 800,
   bargeInMs: BARGE_IN_MS,
@@ -31,11 +31,20 @@ const DEFAULTS: Required<EnergyVadOptions> = {
 /** Speech must be this much louder than the room. */
 const OVER_ROOM = 2.5;
 
+/**
+ * Fainter sound still counts when it rises and falls as a voice does; a fan is steady.
+ * A phone can turn its microphone down after it has played an answer.
+ */
+const FAINT_OVER_ROOM = 1.7;
+const FAINT_BLOCKS = 8;
+const FAINT_WINDOW = 25;
+const FAINT_SWING = 1.35;
+
 /** Sound this much quieter than the voice just heard is the room, not the voice. */
 const UNDER_VOICE = 0.3;
 
 /** A microphone that is still opening sends pure zeros; they say nothing of the room. */
-const NO_SIGNAL = 1e-5;
+export const NO_SIGNAL = 1e-5;
 
 export class EnergyVad {
   private opts: Required<EnergyVadOptions>;
@@ -47,11 +56,20 @@ export class EnergyVad {
   /** Average loudness of the voice, and of what follows it, in this sentence. */
   private voice = 0;
   private after = 0;
+  private recent: number[] = [];
+  /** This sentence was noticed by its movement: it stays that close to the room. */
+  private faint = false;
   private onSpeech?: (ev: VadSpeechEvent, ts: number) => void;
   private onBargeIn?: (ts: number) => void;
 
   constructor(options: EnergyVadOptions = {}) {
     this.opts = { ...DEFAULTS, ...options };
+  }
+
+  /** What it takes for a word to be noticed now, for the gateway's log. */
+  get levels(): { room: number; needs: number } {
+    const room = this.room ?? 0;
+    return { room, needs: Math.max(this.opts.speechThreshold, room * OVER_ROOM) };
   }
 
   get isSpeaking(): boolean {
@@ -73,6 +91,7 @@ export class EnergyVad {
     this.room = null;
     this.voice = 0;
     this.after = 0;
+    this.recent = [];
   }
 
   /** The gateway heard the sentence end first; what still sounds is the room. */
@@ -84,10 +103,20 @@ export class EnergyVad {
     this.speaking = false;
     // Learned from what was left once the voice stopped, so it is not taken for speech.
     if (this.after > 0) this.room = this.after;
+    this.recent = [];
     this.silenceMs = 0;
     this.loudMs = 0;
     this.voice = 0;
     this.after = 0;
+  }
+
+  /** A voice too quiet to stand out at once, but moving as only a voice does. */
+  private faintVoice(rms: number): boolean {
+    this.recent.push(rms);
+    if (this.recent.length > FAINT_WINDOW) this.recent.shift();
+    const floor = Math.max(this.opts.speechThreshold, (this.room ?? 0) * FAINT_OVER_ROOM);
+    const over = this.recent.filter((r) => r >= floor);
+    return over.length >= FAINT_BLOCKS && Math.max(...over) >= Math.min(...over) * FAINT_SWING;
   }
 
   /** One block's loudness. `playbackActive` while an answer is being spoken. */
@@ -100,7 +129,8 @@ export class EnergyVad {
       this.room = room + (rms - room) * pace;
     }
     const base = playbackActive && !this.speaking ? bargeThreshold : speechThreshold;
-    const loud = rms >= Math.max(base, (this.room ?? 0) * OVER_ROOM, this.voice * UNDER_VOICE);
+    const over = this.speaking && this.faint ? FAINT_OVER_ROOM : OVER_ROOM;
+    const loud = rms >= Math.max(base, (this.room ?? 0) * over, this.voice * UNDER_VOICE);
 
     if (this.speaking) {
       if (loud) this.voice += (rms - this.voice) * 0.1;
@@ -114,9 +144,13 @@ export class EnergyVad {
     }
 
     this.loudMs = loud ? this.loudMs + frameMs : 0;
-    if (this.loudMs < (playbackActive ? bargeInMs : startMs)) return;
+    const faint = !playbackActive && this.faintVoice(rms);
+    const plain = this.loudMs >= (playbackActive ? bargeInMs : startMs);
+    if (!plain && !faint) return;
+    this.faint = !plain;
     this.speaking = true;
     this.voice = rms;
+    this.recent = [];
     this.silenceMs = 0;
     this.loudMs = 0;
     if (playbackActive) this.onBargeIn?.(ts);

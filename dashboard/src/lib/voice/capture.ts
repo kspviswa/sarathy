@@ -17,6 +17,12 @@ export function setIosPlayAndRecord(enabled: boolean): void {
   }
 }
 
+function openMicrophone(): Promise<MediaStream> {
+  return navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
+}
+
 /**
  * Mic capture via `AudioWorklet` → 16 kHz Int16 (spec 173 §D).
  */
@@ -26,6 +32,7 @@ export class VoiceCapture {
   private analyser: AnalyserNode | null = null;
   private worklet: AudioWorkletNode | null = null;
   private handlers: CaptureHandlers = {};
+  private source: MediaStreamAudioSourceNode | null = null;
 
   get audioContext(): AudioContext | null {
     return this.ctx;
@@ -53,13 +60,7 @@ export class VoiceCapture {
     const ctx = new AudioContext();
     this.ctx = ctx;
     const resumed = ctx.resume();
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-    });
+    const stream = await openMicrophone();
     if (this.ctx !== ctx) {
       // Cancelled while the browser was still asking for permission.
       for (const t of stream.getTracks()) t.stop();
@@ -69,6 +70,7 @@ export class VoiceCapture {
     await resumed;
 
     const source = ctx.createMediaStreamSource(stream);
+    this.source = source;
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 1024;
     source.connect(analyser);
@@ -93,9 +95,34 @@ export class VoiceCapture {
     return ctx;
   }
 
+  /** iOS can pause audio when it switches between playing and recording. */
+  wake(): void {
+    const state = this.ctx?.state as string | undefined;
+    if (state && state !== "running" && state !== "closed") void this.ctx?.resume().catch(() => undefined);
+  }
+
+  /** Opens the microphone again in place, for one that has gone silent. */
+  async reopen(): Promise<void> {
+    const { ctx, worklet, analyser } = this;
+    if (!ctx || !worklet || !analyser) return;
+    // The old one first: a phone hands out one live microphone at a time.
+    for (const t of this.stream?.getTracks() ?? []) t.stop();
+    this.source?.disconnect();
+    const stream = await openMicrophone();
+    if (this.ctx !== ctx) {
+      for (const t of stream.getTracks()) t.stop();
+      return;
+    }
+    this.stream = stream;
+    this.source = ctx.createMediaStreamSource(stream);
+    this.source.connect(analyser);
+    this.source.connect(worklet);
+  }
+
   async stop(): Promise<void> {
     this.worklet?.disconnect();
     this.worklet = null;
+    this.source = null;
     this.analyser = null;
     if (this.stream) {
       for (const t of this.stream.getTracks()) t.stop();

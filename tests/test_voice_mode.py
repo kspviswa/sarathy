@@ -710,6 +710,26 @@ async def test_words_already_shown_are_sent_even_if_the_whole_was_quiet(
     assert voice.channel.bus.publish_inbound.await_args.args[0].content == "Good night"
 
 
+def test_a_quiet_sentence_with_pauses_is_not_taken_for_silence() -> None:
+    """After an answer an iPhone's microphone is quieter: every follow-up was dropped."""
+    word = b"\x90\x01\x70\xfe" * 2400  # 0.3 s at loudness 0.012
+    assert utterance_passes_gate(word + bytes(48_000) + word + bytes(48_000))
+    assert not utterance_passes_gate(b"\x20\x00\xe0\xff" * 24_000)
+
+
+@pytest.mark.asyncio
+async def test_a_noise_while_thinking_does_not_silence_the_answer(tmp_path, monkeypatch) -> None:
+    voice, spoken, frames, say = await _armed(tmp_path, monkeypatch)
+    _hearing(voice, monkeypatch, [""])
+    voice._turn_active = True
+    epoch = voice._speech_epoch
+    await voice._on_control(voice._ws, json.dumps({"type": "speech_start"}))
+    await voice._on_audio(voice._ws, _HALF_SECOND)
+    await voice._on_control(voice._ws, json.dumps({"type": "speech_end"}))
+    assert voice._speech_epoch == epoch
+    assert {f["state"] for f in frames("state")} == {"thinking"}
+
+
 # ---------------------------------------------------------------------------
 # Speaking an answer (each of these left the user with silence or half a reply)
 # ---------------------------------------------------------------------------

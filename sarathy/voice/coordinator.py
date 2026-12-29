@@ -245,14 +245,20 @@ class VoiceCoordinator:
             await self._end_session(payload.get("reason") or "cancel")
             return
         if ftype == "speech_start":
-            await self._cancel_tts()
+            # A noise while the answer is being worked out must not silence it; words
+            # do, once there are any. Talking over the answer sends `stop_turn` first.
+            if not self._turn_active:
+                await self._cancel_tts()
             self._user_speaking = True
             self._server_stt_pcm = bytearray()
             self._server_stt_buffer = ""
             self._last_partial_ts = 0.0
             self._heard_bytes = 0
             self._words_at_bytes = 0
-            await send_json(ws, "state", state="listening")
+            await self._send_waiting(ws)
+            return
+        if ftype == "mic":
+            self._log_microphone(payload)
             return
         if ftype == "speech_end":
             # Already sent, because the words had stopped.
@@ -271,13 +277,15 @@ class VoiceCoordinator:
                 # Words already on the user's screen are never dropped: the pause at
                 # the end can make a quiet sentence look like silence as a whole.
                 if not shown and not utterance_passes_gate(pcm):
-                    await send_json(ws, "state", state="listening")
+                    logger.info("voice: {:.1f} s of sound ignored (too quiet)", len(pcm) / 32_000)
+                    await self._send_waiting(ws)
                     return
                 text = await self._transcribe_pcm(pcm) or shown
                 if text:
                     await self._finish_utterance(ws, text, "pause")
                 else:
-                    await send_json(ws, "state", state="listening")
+                    logger.info("voice: {:.1f} s of sound ignored (no words)", len(pcm) / 32_000)
+                    await self._send_waiting(ws)
             return
         if ftype == "stop_turn":
             was_active = self._turn_active
@@ -391,7 +399,29 @@ class VoiceCoordinator:
     async def _finish_utterance(self, ws: web.WebSocketResponse, text: str, why: str) -> None:
         logger.info("voice: sentence of {} characters sent ({})", len(text), why)
         await send_json(ws, "partial", text=text, is_final=True)
+        await self._cancel_tts()
         await self._submit_utterance(text)
+
+    async def _send_waiting(self, ws: web.WebSocketResponse) -> None:
+        state = "thinking" if self._turn_active else "listening"
+        await send_json(ws, "state", state=state)
+
+    @staticmethod
+    def _log_microphone(payload: dict[str, Any]) -> None:
+        """What the page's microphone hears while it waits, to tell why it hears nothing."""
+        try:
+            loudest, room, needs = (float(payload[k]) for k in ("loudest", "room", "needs"))
+            reopened = int(payload.get("reopened") or 0)
+        except (KeyError, TypeError, ValueError):
+            return
+        logger.info(
+            "voice: waiting for speech (loudest {:.4f}, room {:.4f}, needs {:.4f}, "
+            "microphone reopened {}x)",
+            loudest,
+            room,
+            needs,
+            reopened,
+        )
 
     async def _transcribe_pcm(self, pcm: bytes) -> str:
         if not pcm:

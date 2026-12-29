@@ -8,7 +8,10 @@ import { EnergyVad } from "@/lib/voice/vad";
 import { VoiceCapture } from "@/lib/voice/capture";
 import { VoiceEngine, microphoneError } from "@/lib/voice/voiceEngine";
 
+vi.mock("@/lib/voice/chime", () => ({ playVoiceReadyChime: async () => {} }));
+
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -73,6 +76,27 @@ describe("when you have finished speaking", () => {
     expect(heard).toEqual(["speech_start", "speech_start"]);
   });
 
+  // An iPhone can turn its microphone down once it has played an answer: the first
+  // question was heard, every follow-up was not.
+  it.each([
+    ["much quieter than the first", 0.003, 0.011, 0.002],
+    ["barely above a noisy room", 0.02, 0.048, 0.02],
+  ])("a follow-up %s is still heard", (_name, room, voice, roomAfter) => {
+    const { vad, heard } = listen();
+    feed(vad, 1000, room);
+    feed(vad, 2000, 0.15);
+    feed(vad, 1500, room);
+    feed(vad, 3000, room / 2, true);
+    feed(vad, 800, roomAfter);
+    expect(heard).toEqual(["speech_start", "speech_end"]);
+    for (let i = 0; i < 8; i += 1) {
+      feed(vad, 60, voice);
+      feed(vad, 60, voice * 0.72);
+      feed(vad, 60, roomAfter);
+    }
+    expect(heard).toEqual(["speech_start", "speech_end", "speech_start"]);
+  });
+
   it("the answer leaking into the microphone does not interrupt itself", () => {
     const { vad, heard } = listen();
     feed(vad, 2000, 0.03, true);
@@ -126,6 +150,47 @@ describe("the microphone", () => {
     await expect(new VoiceCapture().start()).rejects.toThrow(/could not load/);
     expect(addModule).toHaveBeenCalledWith(`${window.location.origin}/dashboard/voice-capture-processor.js`);
     window.history.replaceState({}, "", "/");
+  });
+
+  it("is opened again when it goes silent after an answer, and only once", async () => {
+    vi.useFakeTimers();
+    let blocks: ((ev: MessageEvent) => void) | null = null;
+    const stopped = vi.fn();
+    const getUserMedia = vi.fn(async () => ({ getTracks: () => [{ stop: stopped }] }));
+    vi.stubGlobal("navigator", { ...navigator, mediaDevices: { getUserMedia } });
+    const node = () => ({ connect() {}, disconnect() {}, });
+    vi.stubGlobal("AudioContext", class {
+      state = "running";
+      currentTime = 0;
+      audioWorklet = { addModule: async () => {} };
+      createMediaStreamSource = node;
+      createAnalyser = node;
+      resume = async () => {};
+      close = async () => {};
+    });
+    vi.stubGlobal("AudioWorkletNode", class {
+      port = { set onmessage(f: (ev: MessageEvent) => void) { blocks = f; } };
+      disconnect() {}
+    });
+    vi.stubGlobal("WebSocket", class { static OPEN = 1; close() {} });
+    const engine = new VoiceEngine();
+    void engine.activate();
+    await vi.advanceTimersByTimeAsync(10);
+    const inner = engine as unknown as { onReady(): Promise<void> };
+    void inner.onReady();
+    await vi.advanceTimersByTimeAsync(1000);
+    const hear = async (ms: number, rms: number) => {
+      for (let t = 0; t < ms; t += 100) {
+        blocks!({ data: { rms } } as MessageEvent);
+        await vi.advanceTimersByTimeAsync(100);
+      }
+    };
+    await hear(3000, 0.002);
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    await hear(6000, 0);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(stopped).toHaveBeenCalledTimes(1);
+    void engine.teardown();
   });
 
   it("explains a refusal in plain words", () => {

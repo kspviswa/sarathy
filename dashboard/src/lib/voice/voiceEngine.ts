@@ -1,4 +1,6 @@
 import {
+  MIC_DEAD_MS,
+  MIC_REPORT_MS,
   VOICE_CAPTURE_TIMEOUT_MS,
   VOICE_CLIENT_STT_TIMEOUT_MS,
   VOICE_CAPTURE_RATE,
@@ -12,7 +14,7 @@ import {
 import { playVoiceReadyChime } from "@/lib/voice/chime";
 import { VoiceCapture } from "@/lib/voice/capture";
 import { PcmPlaybackScheduler } from "@/lib/voice/pcmPlayback";
-import { EnergyVad } from "@/lib/voice/vad";
+import { EnergyVad, NO_SIGNAL } from "@/lib/voice/vad";
 import { VoiceSocket } from "@/lib/voice/voiceSocket";
 import { shrutiModelUrl } from "@/lib/voice/urls";
 
@@ -94,6 +96,12 @@ export class VoiceEngine {
   private microphone: Promise<AudioContext> | null = null;
   private sttMode = resolveSttMode();
   private unsub: (() => void)[] = [];
+  private lastSound = 0;
+  private lastReport = 0;
+  private loudest = 0;
+  private reopened = 0;
+  /** One try per answer: with nobody talking, some microphones are silent for real. */
+  private mayReopen = true;
 
   get navPhase(): VoiceUiPhase {
     return this.phase;
@@ -196,7 +204,14 @@ export class VoiceEngine {
   private async onReady(): Promise<void> {
     const ctx = await (this.microphone ?? this.capture.start());
     const playback = new PcmPlaybackScheduler(ctx);
-    playback.onPlaying = () => this.updateActivity();
+    playback.onPlaying = (playing) => {
+      if (!playing) {
+        this.lastSound = this.lastReport = performance.now();
+        this.loudest = 0;
+        this.mayReopen = true;
+      }
+      this.updateActivity();
+    };
     this.playback = playback;
     await playVoiceReadyChime(ctx);
     if (this.phase === "idle") return; // ended during the chime
@@ -230,8 +245,34 @@ export class VoiceEngine {
         this.preroll.push(pcm);
         while (this.preroll.length * pcm.length > keep) this.preroll.shift();
       },
-      onRms: (rms) => this.vad.processRms(rms, Boolean(this.playback?.isPlaying)),
+      onRms: (rms) => {
+        if (rms > NO_SIGNAL) this.lastSound = performance.now();
+        this.loudest = Math.max(this.loudest, rms);
+        this.vad.processRms(rms, Boolean(this.playback?.isPlaying));
+      },
     });
+    this.lastSound = this.lastReport = performance.now();
+    this.mayReopen = true;
+    this.reopened = 0;
+    const watch = setInterval(() => this.watchMicrophone(), 500);
+    this.unsub.push(() => clearInterval(watch));
+  }
+
+  /** iOS can leave the microphone silent after an answer has been played. */
+  private watchMicrophone(): void {
+    this.capture.wake();
+    if (this.playback?.isPlaying || this.vad.isSpeaking) return;
+    const now = performance.now();
+    if (this.mayReopen && now - this.lastSound > MIC_DEAD_MS) {
+      this.mayReopen = false;
+      this.reopened += 1;
+      void this.capture.reopen().catch((e) => this.fail(microphoneError(e)));
+    }
+    if (now - this.lastReport < MIC_REPORT_MS) return;
+    this.lastReport = now;
+    const { room, needs } = this.vad.levels;
+    this.socket.sendJson({ type: "mic", loudest: this.loudest, room, needs, reopened: this.reopened });
+    this.loudest = 0;
   }
 
   private sendBlock(pcm: Int16Array): void {

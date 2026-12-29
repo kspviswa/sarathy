@@ -19,6 +19,11 @@ export const PREP_STEP_LABELS: Record<string, string> = {
 
 export const PREP_STEPS = ["mic", "tts", "stt"] as const;
 
+/** A microphone this long without any sound at all has stopped working. */
+export const MIC_DEAD_MS = 1_500;
+/** How often the gateway's log is told what the microphone hears while waiting. */
+export const MIC_REPORT_MS = 5_000;
+
 /** Sound from just before speech was noticed, so a sentence keeps its first word. */
 export const VOICE_PREROLL_MS = 400;
 

@@ -8,7 +8,9 @@ export type VoiceControlOutbound =
   | { type: "speech_start"; ts?: number }
   | { type: "speech_end"; ts?: number }
   | { type: "partial"; text: string; is_final?: boolean }
-  | { type: "stop_turn" };
+  | { type: "stop_turn" }
+  /** How loud it is while nobody is heard, for the gateway's log. */
+  | { type: "mic"; loudest: number; room: number; needs: number; reopened: number };
 
 export type VoiceJsonInbound = {
   type: string;

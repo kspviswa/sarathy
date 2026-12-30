@@ -1290,7 +1290,7 @@ class AgentLoop:
                 channel=msg.channel,
                 chat_id=msg.chat_id,
                 content=content,
-                metadata={"_notice": True},
+                metadata={"_notice": True, "_stopped": True},
             )
         )
 

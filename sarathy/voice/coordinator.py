@@ -97,10 +97,13 @@ class VoiceCoordinator:
                 await self._speak_text(_FILLER)
             return
         if meta.get("_thinking"):
+            if not self._turn_active:
+                return
             await send_json(self._ws, "state", state="thinking")
             return
-        # Frames of a turn the user talked over keep arriving for a moment.
-        if not self._turn_active:
+        # Frames of a turn the user talked over keep arriving for a moment. So does the
+        # "Stopped" notice, which must not pass for the answer to the next question.
+        if not self._turn_active or meta.get("_stopped"):
             return
         text = msg.content or ""
         if meta.get("_progress"):

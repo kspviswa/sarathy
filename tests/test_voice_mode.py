@@ -764,6 +764,23 @@ async def _armed(tmp_path: Path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_the_stopped_notice_is_not_the_answer_to_the_next_question(
+    tmp_path, monkeypatch
+) -> None:
+    """Interrupt, then ask again at once: the notice used to be read out and end the turn."""
+    voice, spoken, frames, say = await _armed(tmp_path, monkeypatch)
+    await voice._submit_utterance("a long story")
+    await voice._on_control(voice._ws, json.dumps({"type": "stop_turn"}))
+    await say("", _thinking=True)
+    assert len(frames("state")) == 1
+    await voice._submit_utterance("a short one")
+    await say("⏹ Stopped 1 task(s).", _notice=True, _stopped=True)
+    assert spoken == [] and voice._turn_active
+    await say("Once upon a time.", _final=True)
+    assert spoken == ["Once upon a time."]
+
+
+@pytest.mark.asyncio
 async def test_streamed_answer_is_spoken_once_in_whole_sentences(tmp_path, monkeypatch) -> None:
     voice, spoken, frames, say = await _armed(tmp_path, monkeypatch)
     await voice._submit_utterance("when?")

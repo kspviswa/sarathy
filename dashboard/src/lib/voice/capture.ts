@@ -11,8 +11,10 @@ declare global {
   }
 }
 
-export function setIosAudio(type: "auto" | "playback" | "play-and-record"): void {
-  if (navigator.audioSession) navigator.audioSession.type = type;
+export function setIosPlayAndRecord(enabled: boolean): void {
+  if (navigator.audioSession) {
+    navigator.audioSession.type = enabled ? "play-and-record" : "auto";
+  }
 }
 
 function openMicrophone(): Promise<MediaStream> {
@@ -52,7 +54,7 @@ export class VoiceCapture {
         "The browser only allows the microphone on a secure page. Open Sarathy over https or on localhost.",
       );
     }
-    setIosAudio("play-and-record");
+    setIosPlayAndRecord(true);
     // Made before the first await: Safari only lets a tap start audio, and by the
     // time the microphone or the speech models are ready the tap has expired.
     const ctx = new AudioContext();
@@ -129,7 +131,7 @@ export class VoiceCapture {
     const ctx = this.ctx;
     this.ctx = null;
     await ctx?.close().catch(() => undefined);
-    setIosAudio("auto");
+    setIosPlayAndRecord(false);
   }
 
   static captureRate(): number {

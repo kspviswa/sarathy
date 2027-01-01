@@ -12,7 +12,7 @@ import {
   type VoiceSttMode,
 } from "@/lib/voice/constants";
 import { playVoiceReadyChime } from "@/lib/voice/chime";
-import { VoiceCapture, setIosAudio } from "@/lib/voice/capture";
+import { VoiceCapture } from "@/lib/voice/capture";
 import { PcmPlaybackScheduler } from "@/lib/voice/pcmPlayback";
 import { EnergyVad, NO_SIGNAL } from "@/lib/voice/vad";
 import { VoiceSocket } from "@/lib/voice/voiceSocket";
@@ -77,16 +77,6 @@ export function microphoneError(error: unknown): Error {
 }
 
 /**
- * On an iPhone or iPad the words come from Apple's own dictation, through the keyboard.
- * The page cannot call that recogniser itself: since iOS 27 it often hears nothing the
- * second time (WebKit 321436), and it does not work reliably in a home-screen app.
- */
-export function usesAppleDictation(nav: Navigator = navigator): boolean {
-  // An iPad says it is a Mac; only the touch screen gives it away.
-  return /iPhone|iPad|iPod/.test(nav.userAgent) || (/^Apple/.test(nav.vendor ?? "") && nav.maxTouchPoints > 1);
-}
-
-/**
  * One voice conversation: microphone → gateway → speech, and back to listening
  * (spec 173).
  */
@@ -112,14 +102,6 @@ export class VoiceEngine {
   private reopened = 0;
   /** One try per answer: with nobody talking, some microphones are silent for real. */
   private mayReopen = true;
-  /** With dictation the page only plays sound, and never opens the microphone. */
-  private speaker: AudioContext | null = null;
-  /** Interrupted: sound already on its way is dropped until the next question. */
-  private hushed = false;
-
-  constructor(readonly dictation = usesAppleDictation()) {
-    if (dictation) this.sttMode = "client_stt";
-  }
 
   get navPhase(): VoiceUiPhase {
     return this.phase;
@@ -201,16 +183,12 @@ export class VoiceEngine {
             void this.teardown();
         }
       }),
-      this.socket.onBinary((pcm) => {
-        if (this.hushed) return;
-        this.wakeSpeaker();
-        this.playback?.enqueueInt16(pcm);
-      }),
+      this.socket.onBinary((pcm) => this.playback?.enqueueInt16(pcm)),
     );
   }
 
   private async loadClientStt(): Promise<void> {
-    if (this.dictation || this.sttMode !== "client_stt") return;
+    if (this.sttMode !== "client_stt") return;
     const { createWhistle } = await import("cactus-needle/browser");
     this.whistle = await createWhistle({ model: shrutiModelUrl() });
   }
@@ -224,7 +202,7 @@ export class VoiceEngine {
   }
 
   private async onReady(): Promise<void> {
-    const ctx = this.speaker ?? (await (this.microphone ?? this.capture.start()));
+    const ctx = await (this.microphone ?? this.capture.start());
     const playback = new PcmPlaybackScheduler(ctx);
     playback.onPlaying = (playing) => {
       if (!playing) {
@@ -240,7 +218,6 @@ export class VoiceEngine {
     this.setPhase("live");
     this.remote = "listening";
     this.updateActivity();
-    if (this.dictation) return;
 
     this.vad.setHandlers({
       onBargeIn: () => {
@@ -279,35 +256,6 @@ export class VoiceEngine {
     this.reopened = 0;
     const watch = setInterval(() => this.watchMicrophone(), 500);
     this.unsub.push(() => clearInterval(watch));
-  }
-
-  /** Dictation takes the sound away from the page; it has to ask for it back. */
-  private wakeSpeaker(): void {
-    const state = this.speaker?.state as string | undefined;
-    if (state && state !== "running" && state !== "closed") void this.speaker?.resume().catch(() => undefined);
-  }
-
-  /** Sends what was dictated. Call it from the tap, which lets iOS play sound again. */
-  say(text: string): boolean {
-    const words = text.trim();
-    if (!words || this.phase !== "live" || !this.socket.ready) return false;
-    this.wakeSpeaker();
-    if (this.playback?.isPlaying || this.remote === "thinking") this.interrupt();
-    this.hushed = false;
-    this.socket.sendJson({ type: "partial", text: words, is_final: true });
-    this.remote = "thinking";
-    this.updateActivity();
-    return true;
-  }
-
-  /** Silences the answer and stops working on it. */
-  interrupt(): void {
-    if (this.phase !== "live") return;
-    this.hushed = true;
-    this.playback?.stopAll();
-    this.socket.sendJson({ type: "stop_turn" });
-    this.remote = "listening";
-    this.updateActivity();
   }
 
   /** iOS can leave the microphone silent after an answer has been played. */
@@ -353,35 +301,22 @@ export class VoiceEngine {
     }
   }
 
-  private async openSpeaker(): Promise<void> {
-    // Otherwise the iPhone's silent switch mutes Sarathy.
-    setIosAudio("playback");
-    // Made within the tap, or Safari never lets it play.
-    this.speaker = new AudioContext();
-    await this.speaker.resume();
-  }
-
-  private async openMicrophone(): Promise<void> {
-    this.callbacks.onPrep?.("mic", "running");
-    this.microphone = withTimeout(this.capture.start(), VOICE_CAPTURE_TIMEOUT_MS, "The microphone").catch((e) => {
-      throw microphoneError(e);
-    });
-    await this.microphone;
-    this.callbacks.onPrep?.("mic", "done");
-  }
-
   /** Must be called from the tap itself, see `VoiceCapture.start`. */
   async activate(): Promise<void> {
     if (this.phase !== "idle") return;
     this.setPhase("preparing");
     this.activity = null;
-    this.hushed = false;
-    const microphone = this.dictation ? this.openSpeaker() : this.openMicrophone();
+    this.callbacks.onPrep?.("mic", "running");
+    const microphone = withTimeout(this.capture.start(), VOICE_CAPTURE_TIMEOUT_MS, "The microphone")
+      .catch((e) => {
+        throw microphoneError(e);
+      });
+    this.microphone = microphone;
     this.wireSocket();
     this.socket.connect();
     try {
       await Promise.all([
-        microphone,
+        microphone.then(() => this.callbacks.onPrep?.("mic", "done")),
         this.waitForSocketOpen(),
         withTimeout(this.loadClientStt(), VOICE_CLIENT_STT_TIMEOUT_MS, "Speech recognition"),
       ]);
@@ -417,9 +352,6 @@ export class VoiceEngine {
     this.utterancePcm = [];
     this.socket.disconnect();
     this.setPhase("idle");
-    const speaker = this.speaker;
-    this.speaker = null;
-    await speaker?.close().catch(() => undefined);
     await this.capture.stop();
   }
 }

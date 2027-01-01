@@ -1,9 +1,7 @@
-import { Check, LoaderCircle, Mic, Send, Square, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, LoaderCircle, Mic, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { COMPOSER_TEXT, ComposerBox } from "@/components/ComposerBox";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { VoiceWaveform } from "@/components/VoiceWaveform";
 import { EmojiText } from "@/lib/emojiIcons";
 import { useFollowScroll } from "@/lib/useFollowScroll";
@@ -12,7 +10,6 @@ import { PREP_STEP_LABELS, PREP_STEPS } from "@/lib/voice/constants";
 import type { VoiceNavPhase } from "@/lib/voice/tabLock";
 import {
   VoiceEngine,
-  usesAppleDictation,
   type PrepStepStatus,
   type VoiceActivity,
   type VoiceUiPhase,
@@ -56,7 +53,6 @@ export function VoiceSession({ variant, onNavPhaseChange }: VoiceSessionProps) {
   const [activity, setActivity] = useState<VoiceActivity | null>(null);
   const [tool, setTool] = useState("");
   const [error, setError] = useState("");
-  const [dictation] = useState(() => usesAppleDictation());
   const isMobile = variant === "mobile";
 
   useEffect(() => {
@@ -64,7 +60,7 @@ export function VoiceSession({ variant, onNavPhaseChange }: VoiceSessionProps) {
   }, [phase, onNavPhaseChange]);
 
   useEffect(() => {
-    const engine = new VoiceEngine(dictation);
+    const engine = new VoiceEngine();
     engineRef.current = engine;
     engine.setCallbacks({
       onPhase: (next) => {
@@ -85,7 +81,7 @@ export function VoiceSession({ variant, onNavPhaseChange }: VoiceSessionProps) {
       void engine.endSession();
       engineRef.current = null;
     };
-  }, [dictation]);
+  }, []);
 
   const start = useCallback(() => {
     setPrep({});
@@ -94,33 +90,15 @@ export function VoiceSession({ variant, onNavPhaseChange }: VoiceSessionProps) {
     void engineRef.current?.activate();
   }, []);
   const end = useCallback(() => void engineRef.current?.endSession(), []);
-  const say = useCallback((text: string) => engineRef.current?.say(text) ?? false, []);
-  const interrupt = useCallback(() => engineRef.current?.interrupt(), []);
   const getAnalyser = useCallback(() => engineRef.current?.analyser ?? null, []);
   const { ref: scrollRef, onScroll } = useFollowScroll(lines);
 
   const live = phase === "live";
-  const title = live && activity
-    ? dictation && activity === "listening"
-      ? "Your turn"
-      : ACTIVITY_LABEL[activity]
-    : phase === "preparing" ? "Getting ready" : "Voice";
-  const endButton = (
-    <Button
-      variant={dictation ? "ghost" : live ? "destructive" : "secondary"}
-      size={dictation ? "default" : "lg"}
-      className={dictation ? "h-11 rounded-lg px-3 text-muted-foreground" : "rounded-full px-6"}
-      data-testid="voice-end-session"
-      onClick={end}
-    >
-      <X className="size-4" />
-      {live ? "End" : "Cancel"}
-    </Button>
-  );
+  const title = live && activity ? ACTIVITY_LABEL[activity] : phase === "preparing" ? "Getting ready" : "Voice";
 
   return (
     <div
-      className={cn("group/voice flex min-h-0 flex-1 flex-col items-center gap-6", isMobile ? "px-4 py-5" : "px-8 py-8")}
+      className={cn("flex min-h-0 flex-1 flex-col items-center gap-6", isMobile ? "px-4 py-5" : "px-8 py-8")}
       data-testid="voice-session"
     >
       {lines.length > 0 ? (
@@ -152,24 +130,18 @@ export function VoiceSession({ variant, onNavPhaseChange }: VoiceSessionProps) {
         <div className="flex-1" />
       )}
 
-      <div
-        className={cn(
-          "flex w-full max-w-xl shrink-0 flex-col items-center gap-3 text-center",
-          // The keyboard leaves little room: it goes to the conversation.
-          isMobile && dictation && lines.length > 0 && "group-has-[textarea:focus]/voice:hidden",
-        )}
-      >
+      <div className="flex w-full max-w-xl shrink-0 flex-col items-center gap-3 text-center">
         <VoiceWaveform
           activity={activity}
           getAnalyser={getAnalyser}
-          className={dictation && phase !== "idle" ? "h-14" : lines.length > 0 ? "h-24" : "h-36"}
+          className={lines.length > 0 ? "h-24" : "h-36"}
         />
         <p className="text-lg font-semibold" role="status" data-testid="voice-activity">
           {title}
         </p>
         {phase === "preparing" ? (
           <ul className="flex flex-col gap-1.5 text-left text-sm" data-testid="voice-prep-steps">
-            {PREP_STEPS.filter((step) => !dictation || step === "tts").map((step) => (
+            {PREP_STEPS.map((step) => (
               <li
                 key={step}
                 className="flex items-center gap-2 text-muted-foreground"
@@ -194,18 +166,10 @@ export function VoiceSession({ variant, onNavPhaseChange }: VoiceSessionProps) {
               tool ? (
                 <EmojiText text={tool} />
               ) : activity === "speaking" ? (
-                dictation ? (
-                  "Tap the text box to interrupt"
-                ) : (
-                  "Start talking to interrupt"
-                )
+                "Start talking to interrupt"
               ) : null
             ) : error ? null : (
-              dictation ? (
-                "Dictate, tap Send, and Sarathy answers out loud."
-              ) : (
-                "Speak, and Sarathy answers out loud."
-              )
+              "Speak, and Sarathy answers out loud."
             )}
           </p>
         )}
@@ -221,90 +185,20 @@ export function VoiceSession({ variant, onNavPhaseChange }: VoiceSessionProps) {
           <Mic className="size-4" />
           {lines.length > 0 || error ? "Start again" : "Start talking"}
         </Button>
-      ) : dictation ? (
-        <DictationBox live={live} activity={activity} onSay={say} onInterrupt={interrupt} endButton={endButton} />
       ) : (
-        endButton
+        <Button
+          variant={live ? "destructive" : "secondary"}
+          size="lg"
+          className="rounded-full px-6"
+          data-testid="voice-end-session"
+          onClick={end}
+        >
+          <X className="size-4" />
+          {live ? "End" : "Cancel"}
+        </Button>
       )}
       {/* Until there is a conversation above it, the control sits in the middle. */}
       {lines.length === 0 ? <div className="flex-1" /> : null}
     </div>
-  );
-}
-
-/** Where the iPhone's own dictation types. Nothing is sent until Send is tapped. */
-function DictationBox({
-  live,
-  activity,
-  onSay,
-  onInterrupt,
-  endButton,
-}: {
-  live: boolean;
-  activity: VoiceActivity | null;
-  onSay: (text: string) => boolean;
-  onInterrupt: () => void;
-  endButton: ReactNode;
-}) {
-  const [text, setText] = useState("");
-  const [round, setRound] = useState(0);
-  const words = text.trim();
-  const stop = activity === "thinking" || (activity === "speaking" && !words);
-
-  const send = () => {
-    if (!onSay(words)) return;
-    setText("");
-    // A new box each time: dictation still finishing would type the sentence again.
-    setRound((n) => n + 1);
-  };
-
-  return (
-    <ComposerBox className="w-full max-w-3xl shrink-0">
-      <Textarea
-        key={round}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onFocus={() => {
-          if (activity === "speaking") onInterrupt();
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !stop) {
-            e.preventDefault();
-            send();
-          }
-        }}
-        rows={2}
-        placeholder="Tap here, then the microphone on the keyboard"
-        className={cn(COMPOSER_TEXT, "max-h-40 !min-h-16 w-full text-base [field-sizing:content]")}
-        aria-label="What you want to say"
-        data-testid="voice-dictation"
-      />
-      <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5">
-        {endButton}
-        {stop ? (
-          <Button
-            variant="secondary"
-            size="icon"
-            className="size-11 shrink-0 rounded-lg"
-            onClick={onInterrupt}
-            aria-label="Stop the answer"
-            data-testid="voice-stop"
-          >
-            <Square className="size-4 fill-current" />
-          </Button>
-        ) : (
-          <Button
-            size="icon"
-            className="size-11 shrink-0 rounded-lg"
-            onClick={send}
-            disabled={!live || !words}
-            aria-label="Send"
-            data-testid="voice-send"
-          >
-            <Send className="size-5" />
-          </Button>
-        )}
-      </div>
-    </ComposerBox>
   );
 }

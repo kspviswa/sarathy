@@ -1,12 +1,12 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ReadingSection } from "@/components/ReadingSection";
-import { VoiceSession, sayLine } from "@/components/VoiceSession";
+import { sayLine } from "@/components/VoiceSession";
 import { voiceBands } from "@/components/VoiceWaveform";
 import { EnergyVad } from "@/lib/voice/vad";
 import { VoiceCapture } from "@/lib/voice/capture";
-import { VoiceEngine, microphoneError, usesAppleDictation } from "@/lib/voice/voiceEngine";
+import { VoiceEngine, microphoneError } from "@/lib/voice/voiceEngine";
 
 vi.mock("@/lib/voice/chime", () => ({ playVoiceReadyChime: async () => {} }));
 
@@ -195,92 +195,6 @@ describe("the microphone", () => {
 
   it("explains a refusal in plain words", () => {
     expect(microphoneError(new DOMException("x", "NotAllowedError")).message).toMatch(/Allow it/);
-  });
-});
-
-describe("Apple dictation on an iPhone or iPad", () => {
-  const nav = (userAgent: string, vendor: string, maxTouchPoints: number) =>
-    usesAppleDictation({ userAgent, vendor, maxTouchPoints } as Navigator);
-
-  it("is used there and nowhere else", () => {
-    expect(nav("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)", "Apple Computer, Inc.", 5)).toBe(true);
-    expect(nav("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "Apple Computer, Inc.", 5)).toBe(true);
-    expect(nav("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "Apple Computer, Inc.", 0)).toBe(false);
-    expect(nav("Mozilla/5.0 (Linux; Android 16)", "Google Inc.", 5)).toBe(false);
-  });
-
-  async function talk() {
-    vi.useFakeTimers();
-    const getUserMedia = vi.fn();
-    const played = vi.fn();
-    vi.stubGlobal("navigator", {
-      userAgent: "iPhone", vendor: "Apple Computer, Inc.", maxTouchPoints: 5,
-      mediaDevices: { getUserMedia },
-    });
-    const node = () => ({ connect() {}, stop() {}, start: played });
-    vi.stubGlobal("AudioContext", class {
-      state = "running";
-      currentTime = 0;
-      createAnalyser = node;
-      createBufferSource = node;
-      createBuffer = () => ({ duration: 1, copyToChannel() {} });
-      resume = async () => {};
-      close = async () => {};
-    });
-    const sent: { type: string; text?: string; mode?: string }[] = [];
-    let ws!: { onopen(): void; onmessage(ev: { data: unknown }): void };
-    vi.stubGlobal("WebSocket", class {
-      static OPEN = 1;
-      readyState = 1;
-      constructor() { ws = this as unknown as typeof ws; }
-      send(raw: string) { sent.push(JSON.parse(raw)); }
-      close() {}
-    });
-    const { unmount } = render(<VoiceSession variant="mobile" />);
-    fireEvent.click(screen.getByTestId("voice-activate"));
-    const from = async (data: unknown) => {
-      await act(async () => {
-        ws.onmessage({ data: data instanceof ArrayBuffer ? data : JSON.stringify(data) });
-        await vi.advanceTimersByTimeAsync(5);
-      });
-    };
-    await act(async () => { ws.onopen(); await vi.advanceTimersByTimeAsync(5); });
-    await from({ type: "ready" });
-    const type = (value: string) =>
-      fireEvent.change(screen.getByTestId("voice-dictation"), { target: { value } });
-    return { sent, from, type, getUserMedia, played, unmount };
-  }
-
-  it("sends nothing until Send, and then the next question too", async () => {
-    const { sent, from, type, getUserMedia, unmount } = await talk();
-    expect(getUserMedia).not.toHaveBeenCalled();
-    expect(sent.find((f) => f.type === "start")?.mode).toBe("client_stt");
-    for (const question of ["what is the weather", "and on Friday"]) {
-      type(question);
-      expect(sent.filter((f) => f.text === question)).toEqual([]);
-      fireEvent.click(screen.getByTestId("voice-send"));
-      expect(sent.at(-1)).toEqual({ type: "partial", text: question, is_final: true });
-      expect(screen.getByTestId("voice-dictation")).toHaveProperty("value", "");
-      await from({ type: "state", state: "listening" });
-    }
-    unmount();
-  });
-
-  it("tapping the box silences the answer, and late sound stays silent", async () => {
-    const { sent, from, type, played, unmount } = await talk();
-    type("tell me a story");
-    fireEvent.click(screen.getByTestId("voice-send"));
-    await from(new ArrayBuffer(4800));
-    expect(played).toHaveBeenCalledTimes(1);
-    fireEvent.focus(screen.getByTestId("voice-dictation"));
-    expect(sent.at(-1)).toEqual({ type: "stop_turn" });
-    await from(new ArrayBuffer(4800));
-    expect(played).toHaveBeenCalledTimes(1);
-    type("a shorter one");
-    fireEvent.click(screen.getByTestId("voice-send"));
-    await from(new ArrayBuffer(4800));
-    expect(played).toHaveBeenCalledTimes(2);
-    unmount();
   });
 });
 
